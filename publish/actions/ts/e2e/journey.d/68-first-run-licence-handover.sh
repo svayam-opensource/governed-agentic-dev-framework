@@ -41,6 +41,9 @@ chmod +x "$WORLD/bin/curl"
 
 # ARM THE GATE. Absent file = licence not yet accepted, which is a first run.
 export AGENT_DOUBLE_LICENCE="$WORLD/bob-licence-accepted"
+# WITH A KEY, so gov takes the one-shot `-p` route this scenario is about (F196, ruled 2026-12-02: key → -p, else
+# interactive). Without one gov starts Bob interactively, where Bob shows its licence screen itself — see 69.
+export BOB_API_KEY=e2e-test-key
 rm -f "$AGENT_DOUBLE_LICENCE"
 
 export GH_STUB_LOGIN=acme GH_STUB_BOARDS="9:Infra"

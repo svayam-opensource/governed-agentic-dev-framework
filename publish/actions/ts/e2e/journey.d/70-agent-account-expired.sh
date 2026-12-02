@@ -18,6 +18,8 @@ approve_agents "$REMOTE" "ibm-bob" "claude-code"
 give_agent bob
 give_agent claude
 export AGENT_DOUBLE_TRIAL_EXPIRED=bob
+# With a key: the one-shot `-p` route, whose output gov reads for the account failure (F196: no key → interactive).
+export BOB_API_KEY=e2e-test-key
 
 export GH_STUB_LOGIN=acme GH_STUB_BOARDS="9:Infra"
 fake_joined_project "$HOME/.gov/acme/projects/PRJ-9-infra" "acme-gov"
