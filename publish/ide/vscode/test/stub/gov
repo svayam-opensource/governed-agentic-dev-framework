@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Svayam Infoware Pvt. Ltd.
+#
+# A `gov` that answers the IDE contract (`gov ide …`, contract 1) from fixtures, so the extension runs inside a
+# real editor with no gov install, no GitHub and no side effects. The JSON shapes are those of
+# publish/actions/ts/src/cli/ide-verb.ts; the fixtures are copies of what it prints.
+#
+# Steered by the environment, one variable per fact a scenario needs:
+#   GOV_STUB_LOG       a file every invocation is appended to, for assertions
+#   GOV_STUB_STATE     a directory: `open --seed` marks PRJ-2-new-thing started there, as a real seed would
+#   GOV_STUB_CONTRACT  answer with this contract number instead of 1 (the mismatch scenario)
+#
+# PRJ-1-billing is started; PRJ-2-new-thing is not, so `open` refuses it with needs-seed until --seed is passed.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+fx="$here/fixtures"
+stub_project=""
+[ -n "${GOV_STUB_LOG:-}" ] && printf 'gov %s\n' "$*" >> "$GOV_STUB_LOG"
+
+emit() {   # <fixture> [exit] — the one JSON line, with the contract number the scenario asks for
+  sed -e "s/\"contract\":1/\"contract\":${GOV_STUB_CONTRACT:-1}/" -e "s|@PRJ@|${stub_project}|g" "$fx/$1.json" | tr -d '\n'
+  echo
+  exit "${2:-0}"
+}
+
+[ "${1:-}" = "--version" ] && { echo "9.9.9-stub"; exit 0; }
+[ "${1:-}" = "ide" ] || { echo "gov stub: only 'gov ide' is stubbed (got: $*)" >&2; exit 2; }
+shift
+case "${1:-}" in
+  status)   emit status ;;
+  projects) emit projects ;;
+  agents)   emit agents ;;
+  open)
+    stub_project="${2:-}"
+    seed=0
+    for a in "$@"; do [ "$a" = "--seed" ] && seed=1; done
+    echo "gov stub: setting up $stub_project" >&2   # progress goes to stderr, never stdout
+    started_mark="${GOV_STUB_STATE:-/nonexistent}/started"
+    if [ "$stub_project" = "PRJ-2-new-thing" ] && [ "$seed" = 0 ] && [ ! -f "$started_mark" ]; then emit needs-seed 1; fi
+    if [ "$seed" = 1 ] && [ -n "${GOV_STUB_STATE:-}" ]; then : > "$started_mark"; fi
+    emit open ;;
+  *) emit usage 2 ;;
+esac
