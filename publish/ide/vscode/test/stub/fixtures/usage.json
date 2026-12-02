@@ -1,0 +1,1 @@
+{"contract":1,"ok":false,"error":{"code":"usage","message":"gov ide has no such call.","fix":"gov ide status | projects [--check-access] | open <project-id> [--seed] [--agent=<id>] | agents"}}
