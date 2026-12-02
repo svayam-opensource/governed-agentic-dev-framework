@@ -88,7 +88,7 @@ describe("gov-work — gov agent install (#196)", () => {
     expect(p.ok).to.equal(true);
     if (!p.ok) return;
     expect(p.steps[0]!.command).to.deep.equal(["npm", "install", "-g", "@anthropic-ai/claude-code"]);
-    expect(p.signIn, "and knows how to sign in afterwards").to.deep.equal(["claude", "/login"]);
+    expect(p.signIn, "and knows how to sign in afterwards").to.deep.equal(["claude", "auth", "login"]);
   });
 
   it("runs a vendor script too — approval IS the trust decision", () => {

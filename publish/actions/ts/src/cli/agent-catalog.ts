@@ -230,7 +230,12 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     variants: [
       { kind: "cli", label: "in the terminal", cmd: "claude",
         install: { npm: "@anthropic-ai/claude-code", url: "https://claude.com/claude-code" },
-        login: ["claude", "/login"] },
+        // `claude auth login`, NOT `claude /login` (PRJ-121 F196, Policy Owner 2026-12-02). `/login` is a MESSAGE to a
+        // full interactive session: on a new machine Claude's first-run setup asks you to sign in, and then `/login`
+        // runs and asks again — two sign-ins, both full-screen, with a URL that could not be copied in a container.
+        // Seen 2026-12-02, claude 2.1.334, fresh Ubuntu container: `claude auth login` skips first-run setup, prints
+        // the URL as a plain line and a "Paste code" prompt, and exits when signed in.
+        login: ["claude", "auth", "login"] },
       { kind: "extension", label: "in VS Code", extensionId: "anthropic.claude-code", hosts: ["code", "cursor", "windsurf"] },
     ] },
   { id: "cursor", tool: "Cursor", launch: "cli", cmd: "cursor-agent", promptArgv: ["{prompt}"],
