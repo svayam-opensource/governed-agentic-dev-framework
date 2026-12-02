@@ -97,6 +97,7 @@ import { policyChecks } from "./diff-check-io.js";
 import { formatDiffChecks } from "../rules/diff-check.js";
 import { bumpVersion } from "../maintain/bump-version.js";
 import { doctor, formatDoctorReport } from "../maintain/doctor.js";
+import { ideAgents, ideFail, ideJson, ideOpen, ideProjects, ideStatus, parseIdeArgs, type IdeResult } from "./ide-verb.js";
 import { planFixes, detectPackageManager, formatPlanNarrative, renderCommand, parseGrantedScopes, missingScopes, GH_SIGNED_IN_ARGS, GH_SCOPES_ARGS, wingetFailureLines, parseRegQueryPath, mergeWindowsPath } from "../maintain/fix-env.js";
 import { checklist, renderChecklist, checklistPreamble, statusSoFar, finalStatus, stepBanner, stepDone, itemForFix, type ChecklistFacts } from "./checklist.js";
 import { checkDeps, formatDepsReport } from "../maintain/deps.js";
@@ -2422,6 +2423,156 @@ export async function runCheck(argv: readonly string[]): Promise<number> {
   return r.code;
 }
 
+/**
+ * THE MACHINE FACTS `gov doctor` CHECKS — git, gh, the GitHub sign-in and its scopes, git's identity, the resolved
+ * workspace and gov's own version. One function, read by `gov doctor` and by `gov ide status` (PRJ-121 F197,
+ * 2026-12-02: "reuse gov doctor's checks, do not re-implement them"), so an IDE and a terminal cannot disagree
+ * about whether this machine is ready.
+ */
+function probeMachine(env: ReturnType<typeof createNodeEnv>, fs: ReturnType<typeof createNodeFs>) {
+  const resolve = prjResolveGov(env);
+  let cliVersion = "unknown";
+  try {
+    const pkg = fs.readFile(fileURLToPath(new URL("../../../package.json", import.meta.url)));
+    if (pkg) cliVersion = (JSON.parse(pkg) as { version?: string }).version ?? "unknown";
+  } catch {
+    /* leave "unknown" */
+  }
+  const gitPresent = tryRun("git", ["--version"]) !== undefined;
+  // NOT GUARDED BY `gitPresent`, which is captured before the run and stays false
+  // on a machine where `--fix` installs git a moment later. That stale capture
+  // disabled this probe for the rest of the command, so the identity step could
+  // succeed and the checklist would still report it undone — the third time in
+  // this issue that a value was read before the step that changes it.
+  // `git config --get` simply fails when git is absent, which is the same answer.
+  const gitCfg = (k: string): string | null => {
+    const v = tryRun("git", ["config", "--global", "--get", k]);
+    return v && v.trim() ? v.trim() : null;
+  };
+  const gitIdentity = gitPresent ? { name: gitCfg("user.name"), email: gitCfg("user.email") } : undefined;
+  const ghPresent = tryRun("gh", ["--version"]) !== undefined;
+  // Installed and signed-in are different facts; only the second predicts whether
+  // the next GitHub call works (#186).
+  // CAN GOV ACT ON GITHUB — `gh api user`, not `gh auth status` (adoption walk #2): the latter fails when ANY
+  // stored account is stale, while the active token works. The scopes come from the same endpoint's headers.
+  const ghStatus = ghPresent ? ((): string | null => {
+    try { return runProcess("gh", [...GH_SCOPES_ARGS], { pgm: "gov-work:cli:main" }); }
+    catch { return null; }
+  })() : null;
+  const ghAuthed = ghPresent && okProcess("gh", [...GH_SIGNED_IN_ARGS], { pgm: "gov-work:cli:main" });
+  const ghScopes = ghAuthed && ghStatus ? parseGrantedScopes(ghStatus) : null;
+  return { resolve, cliVersion, gitPresent, gitCfg, gitIdentity, ghPresent, ghAuthed, ghScopes };
+}
+
+/** The distribution id from /etc/os-release, lowercased, or null — Fedora and Rocky both use `dnf` but need different plans. */
+function readOsId(): string | null {
+  try {
+    const m = /^ID=("?)([^"\n]+)\1/m.exec(fsSync.readFileSync("/etc/os-release", "utf8"));
+    return m?.[2]?.toLowerCase() ?? null;
+  } catch { return null; }
+}
+
+/**
+ * `gov ide …` — the JSON contract IDE plugins speak (PRJ-121 F197; approved by the Policy Owner, 2026-12-02).
+ * The calls themselves are ide-verb.ts; this is only their wiring to the real machine.
+ *
+ * STDOUT IS THE CONTRACT, SO NOTHING ELSE MAY REACH IT. `open` runs `gov seed` / `gov join` in-process, and those
+ * print to stdout as they always have. Rather than teach every verb a quiet mode, stdout is pointed at stderr for
+ * the whole call and the one JSON line is written through the real stdout at the end — so a progress line added
+ * to any verb, years from now, cannot break every IDE at once.
+ */
+export async function runIde(argv: readonly string[]): Promise<number> {
+  const stdout = process.stdout.write.bind(process.stdout);
+  const real = process.stdout.write;
+  process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) =>
+    (process.stderr.write as (c: string | Uint8Array, ...r: unknown[]) => boolean)(chunk, ...rest)) as typeof process.stdout.write;
+  let r: IdeResult;
+  try {
+    r = await ideCall(argv.slice(1));
+  } catch (e) {
+    log("error", "gov ide failed", "gov-work:cli:main", "runIde", { message: (e as Error)?.message ?? String(e) });
+    r = ideFail(1, { code: "internal", message: `gov ide: ${(e as Error)?.message ?? String(e)}` });
+  } finally {
+    process.stdout.write = real;
+  }
+  stdout(`${ideJson(r)}\n`);
+  return r.exit;
+}
+
+async function ideCall(args: readonly string[]): Promise<IdeResult> {
+  const call = parseIdeArgs(args);
+  if ("exit" in call) return call;
+  const fs = createNodeFs();
+  const env = createNodeEnv();
+  const hasTool = (cmd: string): boolean => tryRun(cmd, ["--version"]) !== undefined;
+  const noOrg = (): IdeResult => ideFail(1, {
+    code: "no-org",
+    message: "No organization is set up on this machine yet. Adopting or joining one happens in a terminal.",
+    fix: "gov",
+  });
+
+  if (call.call === "status") {
+    const m = probeMachine(env, fs);
+    const login = m.ghAuthed ? (tryRun("gh", [...GH_SIGNED_IN_ARGS])?.trim() || null) : null;
+    const cfgText = m.resolve.ok ? fs.readFile(path.join(m.resolve.home, "org-config.yaml")) : null;
+    const cfg = cfgText ? loadOrgConfigText(cfgText) : null;
+    const home = m.resolve.ok ? m.resolve.home : null;
+    // The workspace rows are doctor's own; the network rows (branch protection, the GitHub App, the check
+    // workflows) are left to `gov doctor`, because a sidebar asks this every time it opens and must answer fast.
+    const report = doctor({
+      gitPresent: m.gitPresent, ghPresent: m.ghPresent, ghAuthenticated: m.ghAuthed, ghScopes: m.ghScopes,
+      gitIdentity: m.gitIdentity, resolve: m.resolve, activeOrg: env.readActiveOrg(),
+      registeredOrgs: (() => { try { return createNodeRegistryStore().readHomes().map((h) => h.org); } catch { return []; } })(),
+      cliVersion: m.cliVersion, workspaceChecked: m.resolve.ok,
+      contentVersion: home ? (fs.readFile(path.join(home, "VERSION"))?.trim() ?? null) : undefined,
+      orgConfigText: cfgText,
+      ...(home && cfgText !== null ? {
+        governanceText: fs.readFile(path.join(home, GOVERNANCE_PATH)),
+        orgConfigSchemaText: fs.readFile(path.join(home, ORG_CONFIG_SCHEMA_PATH)),
+      } : {}),
+    });
+    const plan = planFixes(
+      { gitPresent: m.gitPresent, ghPresent: m.ghPresent, ghAuthenticated: m.ghAuthed, platform: process.platform, osId: readOsId(), ghScopes: m.ghScopes, gitIdentity: m.gitIdentity },
+      detectPackageManager((n) => tryRun(n, ["--version"]) !== undefined),
+    );
+    return ideStatus({
+      govVersion: readCliVersion(), login,
+      org: home && cfg ? { name: cfg.orgName || null, githubOrg: cfg.githubOrg, workspace: home } : null,
+      report, plan,
+    });
+  }
+
+  if (call.call === "agents") {
+    const r = prjResolveGov(env);
+    if (!r.ok) return noOrg();
+    return ideAgents({ approved: parseAuthorizedAgents(fs.readFile(path.join(r.home, GOVERNANCE_PATH))), hasTool, env: process.env });
+  }
+
+  // projects / open: the `gov work` deps, with every way of asking or launching closed off — the contract never
+  // prompts, and `open` stops at "ready" (it is `gov work --no-launch`); the IDE opens the agent itself.
+  const me = tryRun("gh", [...GH_SIGNED_IN_ARGS])?.trim() || null;
+  rememberLogin(me);
+  const base = buildWorkDeps(me);
+  if (!base) return noOrg();
+  const deps: Parameters<typeof runWorkFlow>[0] = {
+    ...base,
+    ask: neverAsks,
+    // A question would hang the IDE. The one the flow can still reach (recording a fork mapping after a failed
+    // seed) is answered "no", which leaves org-config.yaml alone — the same as a person declining.
+    prompt: async (q) => { process.stderr.write(`${q}(no terminal: answered no)\n`); return ""; },
+    print: (l) => process.stderr.write(`${l}\n`),
+    launch: async () => { throw new Error("gov ide never launches an agent — the IDE opens it"); },
+    installAgent: () => false,
+  };
+  if (call.call === "projects") return ideProjects(deps, { checkAccess: call.checkAccess });
+  return ideOpen(deps, call, {
+    verifyHarness: (dir, rel) => {
+      const v = verifyAgentContext(fs, dir, rel);
+      return v.ok ? { ok: true, at: v.at } : { ok: false, at: v.at, why: v.why };
+    },
+  });
+}
+
 export async function runWork(argv: readonly string[]): Promise<number> {
   const flagOf = (name: string): string | undefined => {
     const eq = argv.find((a) => a.startsWith(`--${name}=`));
@@ -2785,42 +2936,12 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
   if (parsed.command === "self-update") return selfUpdateCommand(parsed.positionals, parsed.flags);
 
   if (parsed.command === "doctor") {
-    const resolve = prjResolveGov(env);
-    let cliVersion = "unknown";
-    try {
-      const pkg = fs.readFile(fileURLToPath(new URL("../../../package.json", import.meta.url)));
-      if (pkg) cliVersion = (JSON.parse(pkg) as { version?: string }).version ?? "unknown";
-    } catch {
-      /* leave "unknown" */
-    }
+    const { resolve, cliVersion, gitPresent, gitCfg, gitIdentity, ghPresent, ghAuthed, ghScopes } = probeMachine(env, fs);
     const doctorHomeOverride = flagStr(parsed.flags, "gov-home") ?? process.env.PRJ_GOV_HOME;
     const home = doctorHomeOverride ? path.resolve(expandTilde(doctorHomeOverride)) : resolve.ok ? resolve.home : process.cwd();
     // The prerequisite report `deps` used to print — same probe, same per-OS install hints, now in the one
     // place a person looks when something is wrong.
     const depsReport = checkDeps((n) => tryRun(n, ["--version"]) !== undefined, process.platform);
-    const gitPresent = tryRun("git", ["--version"]) !== undefined;
-    // NOT GUARDED BY `gitPresent`, which is captured before the run and stays false
-    // on a machine where `--fix` installs git a moment later. That stale capture
-    // disabled this probe for the rest of the command, so the identity step could
-    // succeed and the checklist would still report it undone — the third time in
-    // this issue that a value was read before the step that changes it.
-    // `git config --get` simply fails when git is absent, which is the same answer.
-    const gitCfg = (k: string): string | null => {
-      const v = tryRun("git", ["config", "--global", "--get", k]);
-      return v && v.trim() ? v.trim() : null;
-    };
-    const gitIdentity = gitPresent ? { name: gitCfg("user.name"), email: gitCfg("user.email") } : undefined;
-    const ghPresent = tryRun("gh", ["--version"]) !== undefined;
-    // Installed and signed-in are different facts; only the second predicts whether
-    // the next GitHub call works (#186).
-    // CAN GOV ACT ON GITHUB — `gh api user`, not `gh auth status` (adoption walk #2): the latter fails when ANY
-    // stored account is stale, while the active token works. The scopes come from the same endpoint's headers.
-    const ghStatus = ghPresent ? ((): string | null => {
-      try { return runProcess("gh", [...GH_SCOPES_ARGS], { pgm: "gov-work:cli:main" }); }
-      catch { return null; }
-    })() : null;
-    const ghAuthed = ghPresent && okProcess("gh", [...GH_SIGNED_IN_ARGS], { pgm: "gov-work:cli:main" });
-    const ghScopes = ghAuthed && ghStatus ? parseGrantedScopes(ghStatus) : null;
     // The workspace's org-config, read ONCE: doctor reports the keys gov ignores in it, and the protection
     // probe needs it to know which repo and branch framework-specification.md §7.3 is about.
     const doctorCfgText = (!!doctorHomeOverride || resolve.ok) ? fs.readFile(path.join(home, "org-config.yaml")) : null;
@@ -2918,12 +3039,7 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
     if (parsed.flags["fix"]) {
       // /etc/os-release is the only reliable way to tell Fedora from Rocky, and they
       // need different plans despite sharing `dnf`.
-      const osId = ((): string | null => {
-        try {
-          const m = /^ID=("?)([^"\n]+)\1/m.exec(fsSync.readFileSync("/etc/os-release", "utf8"));
-          return m?.[2]?.toLowerCase() ?? null;
-        } catch { return null; }
-      })();
+      const osId = readOsId();
       const plan = planFixes(
         { gitPresent, ghPresent, ghAuthenticated: ghAuthed, platform: process.platform, osId, ghScopes, gitIdentity },
         detectPackageManager((n) => tryRun(n, ["--version"]) !== undefined),

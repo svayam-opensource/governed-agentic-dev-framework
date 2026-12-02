@@ -5,7 +5,7 @@
 // Development Framework. It manages projects, workspaces and org registration, and shows the context
 // banner. It hosts NOTHING: `gov-cicd` (deploy) and `gov-infra` (infrastructure) are independent clients
 // invoked directly, not verbs of this one (adr-three-clients, PRJ-43).
-import { main, runApp, runSetupCommand, runWork, runAgentInstall, runRulesPropose, runCheck, runPack, runSignal, runProject, runMainMenu, runFirstRunIfNeeded, readCliVersion, helpLines, isKnownCommand } from "./main.js";
+import { main, runApp, runIde, runSetupCommand, runWork, runAgentInstall, runRulesPropose, runCheck, runPack, runSignal, runProject, runMainMenu, runFirstRunIfNeeded, readCliVersion, helpLines, isKnownCommand } from "./main.js";
 import { confirmContextOrBail } from "./context-gate.js";
 import { runEvidence } from "./evidence-run.js";
 import { licenceModuleLoader, runLicence } from "./licence-run.js";
@@ -39,6 +39,12 @@ async function dispatch(): Promise<number> {
     for (const l of lines) (known ? process.stdout : process.stderr).write(`${l}\n`);
     return known ? 0 : 2;
   }
+
+  // `gov ide` — THE IDE CONTRACT (PRJ-121 F197, Policy Owner 2026-12-02). Before first run, the set-up breadcrumb and
+  // the context banner, because each of those may print or ASK, and an IDE plugin has no terminal to answer in: its
+  // stdout must carry one JSON object and nothing else. An org that is not set up is answered as JSON ("run `gov`"),
+  // which is what first run would otherwise have interrupted to do.
+  if (argv[0] === "ide") return runIde(argv);
 
   // FIRST RUN — before the banner, which would otherwise announce "no gov workspace resolved" and hand the
   // work back with two verbs to learn.

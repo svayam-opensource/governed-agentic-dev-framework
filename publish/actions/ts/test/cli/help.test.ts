@@ -100,8 +100,9 @@ describe("help — a command's page", () => {
 });
 
 describe("help — topics, for the concepts commands assume", () => {
-  it("answers about projects, tasks, orgs, context, preferences and machine installs", () => {
-    expect(TOPICS.map((t) => t.name)).to.deep.equal(["projects", "tasks", "orgs", "context", "preferences", "install"]);
+  // `ide-plugins`: what an IDE plugin reads from `gov ide` (PRJ-121 F197, approved 2026-12-02).
+  it("answers about projects, tasks, orgs, context, preferences, machine installs and IDE plugins", () => {
+    expect(TOPICS.map((t) => t.name)).to.deep.equal(["projects", "tasks", "orgs", "context", "preferences", "install", "ide-plugins"]);
     for (const t of TOPICS) expect(topicPage(t.name), `${t.name} renders`).to.not.equal(null);
   });
 

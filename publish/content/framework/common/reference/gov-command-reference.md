@@ -30,6 +30,7 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 - [gov preferences](#gov-preferences) — your settings for gov: the agent it launches, the picker, colour, how long logs are kept
 - [gov log](#gov-log) — what gov did — one log per run, on this machine
 - [gov agent](#gov-agent) — which AI agents your org approves, what is installed, and how to add one
+- [gov ide](#gov-ide) — the JSON answers an IDE plugin reads: status, projects, open a project, agents
 - [gov repo](#gov-repo) — install the repository controls framework-specification.md §7.3 requires — or say why the platform will not
 - [gov pack](#gov-pack) — compliance packs (SOC 2 CC8, RBI change management) — list them, or propose adopting one
 - [gov check](#gov-check) — run one rule's checks for the event that fired, install the workflow that runs them, or say whether it is current
@@ -78,6 +79,7 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 - [Context: PROJECT, GOVERNED, NONE](#context-project-governed-none) — `gov help context`
 - [Preferences, credentials and state](#preferences-credentials-and-state) — `gov help preferences`
 - [Installing gov on a machine nobody is sitting at](#installing-gov-on-a-machine-nobody-is-sitting-at) — `gov help install`
+- [IDE plugins and what they read from gov](#ide-plugins-and-what-they-read-from-gov) — `gov help ide-plugins`
 
 ---
 
@@ -441,6 +443,54 @@ gov agent approve claude
 | `2` | usage: a missing or wrong argument |
 
 **See also.** [gov work](#gov-work) · [gov preferences](#gov-preferences)
+
+### gov ide
+
+the JSON answers an IDE plugin reads: status, projects, open a project, agents
+
+```text
+gov ide status | projects [--check-access] | open <project-id> [--seed] [--agent <id>] | agents
+```
+
+**Where.** anywhere. Every call prints exactly one JSON object on stdout and never asks a question
+
+**Arguments**
+
+| argument | what it is |
+| --- | --- |
+| `status` | gov's version, who you are signed in as, your organization, and each missing setup step with the command that fixes it |
+| `projects` | the open projects on your organization's boards: started or not, cloned on this machine or not, and your access |
+| `open <project-id>` | set the project up here exactly as `gov work --project <id> --no-launch` does, and answer with its folder, the agent to open and the session-start prompt |
+| `agents` | the agents your organization approves, each with the ways it can run — its CLI, its editor, its IDE extension id |
+
+**Flags**
+
+| flag | what it does |
+| --- | --- |
+| `--check-access` | projects: also ask GitHub whether you can write each board you are not assigned to — one call per board, so it is slower |
+| `--seed` | open: allow STARTING a project nobody has started yet. It is visible to your whole organization, so a plugin passes it only after you agree |
+| `--agent <id>` | open: the agent you will open. Without it, gov answers with the one you used last time on the project, else your organization's default |
+
+**Examples**
+
+```bash
+gov ide status
+gov ide projects
+gov ide open PRJ-43-billing --agent claude-code
+gov ide agents
+```
+
+**Changes.** `gov help ide-plugins` describes the JSON each call answers with. `status`, `projects` and `agents` change nothing. `open` clones the project's repos if they are not here, puts each on the project branch and writes the agent harness and the governance snapshot into the project folder; with `--seed` on a project nobody has started, it also starts it (branches in every repo, an anchor issue, and you assigned). It never starts an agent, an editor or a shell — the IDE does that
+
+**Exit codes**
+
+| code | means |
+| --- | --- |
+| `0` | done |
+| `1` | failed — nothing half-applied that gov could undo; open: the project is not started and --seed was not given (the JSON error's code is needs-seed) |
+| `2` | usage: a missing or wrong argument |
+
+**See also.** [gov work](#gov-work) · [gov agent](#gov-agent) · [gov doctor](#gov-doctor)
 
 ### gov repo
 
@@ -1678,3 +1728,25 @@ When gov offers a choice in a terminal, you move with ↑/↓, select with Space
 allowed, and press Enter. Where there is no terminal — a pipe, CI (`CI` set), TERM=dumb — the same choice
 is a numbered prompt (`Choose [1/2/3]`, or `1,3` for several). GOV_PLAIN_PROMPTS=1 asks for the numbered
 prompt everywhere.
+
+### IDE plugins and what they read from gov
+
+The gov plugins for VS Code, Cursor, Windsurf, the JetBrains IDEs and Eclipse hold no rules of their own.
+They ask gov what to show and tell gov what to do, through `gov ide`, so a fix in gov reaches every IDE.
+
+Every `gov ide` call prints exactly one JSON object and never asks a question. It always carries
+"contract": 1, so a plugin can tell when gov is newer than it knows. Progress goes to stderr. A failure
+is JSON too — {"contract":1,"ok":false,"error":{"code","message","fix"}} — where `fix` is the
+terminal command that fixes it, when there is one. Exit codes are those of `gov work`: 0, 1, 2 for usage.
+
+```text
+gov ide status      { gov, user, org, ready, missing: [{ id, what, command }], checks }
+gov ide projects    { org, projects: [{ id, title, started, cloned, projectDir, access }] }
+gov ide open <id>   { project, projectDir, setUp, agent: { id, tool, source }, kickoffPrompt }
+gov ide agents      { source, default, agents: [{ id, tool, variants: [{ kind, extensionId, … }] }] }
+```
+
+Starting a project nobody has started is visible to your whole organization. So `gov ide open` refuses
+it with the error code needs-seed, the plugin asks you as `gov work` would, and it passes --seed only
+after you agree. A plugin never signs you in to anything: sign-ins it shows as a terminal command. And
+setting your organization up (adopting or joining) is done by running `gov` in a terminal.
