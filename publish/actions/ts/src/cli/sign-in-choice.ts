@@ -41,7 +41,7 @@ import { type DesktopHint, browserCaveat, preferCli } from "./desktop.js";
 
 export interface SignInFacts {
   readonly tool: string;
-  /** the vendor's own login command, when it has one (`claude setup-token`, …). */
+  /** the vendor's own login command, when it has one (`claude auth login`, …). */
   readonly loginCommand?: readonly string[] | null;
   /** it opens its own browser when it first needs to (#208). */
   readonly signsInItself?: boolean;

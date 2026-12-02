@@ -86,7 +86,7 @@ info "and it ACTS on that verdict where it matters — the sign-in screen"
 SCREEN="$("$NODE" -e '
   const s = require(process.env.PKG + "/lib/cjs/cli/sign-in-choice.js");
   const d = require(process.env.PKG + "/lib/cjs/cli/desktop.js");
-  const f = { tool: "Claude Code", loginCommand: ["claude", "/login"],
+  const f = { tool: "Claude Code", loginCommand: ["claude", "auth", "login"],
               credentialEnv: "ANTHROPIC_API_KEY", desktop: d.desktopHint() };
   process.stdout.write(s.signInPrompt(f, s.signInOptions(f)).join("\n"));
 ' 2>/dev/null)"
@@ -101,7 +101,7 @@ runs sh -c 'case "$1" in *"cannot tell whether this machine has one"*) exit 1;; 
   && pass "the old disclaimer is gone" \
   || fail "still printing 'gov cannot tell' on a machine it can read: $SCREEN"
 # THE RULING, ON THE SCREEN IT GOVERNS: reorder and annotate, never withhold.
-runs sh -c 'case "$1" in *"claude /login"*) exit 0;; *) exit 1;; esac' _ "$SCREEN" \
+runs sh -c 'case "$1" in *"claude auth login"*) exit 0;; *) exit 1;; esac' _ "$SCREEN" \
   && pass "and the browser route is STILL offered — reordered, never withheld" \
   || fail "the browser route was removed, which #221 forbids: $SCREEN"
 runs sh -c 'case "$1" in *editor*) exit 1;; *) exit 0;; esac' _ "$SCREEN" \
