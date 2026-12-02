@@ -232,12 +232,25 @@ describe("gov-work — guided Work flow", () => {
   // leaving a manifest that said "Awaiting: your direction" to a shell. `bob chat --resume <id>` reopens it with
   // the history (verified on the walk). The pattern is tested against the line exactly as Bob printed it.
   it("IBM Bob: the protocol goes by -p, and the session comes back by resume, with the id Bob printed", () => {
-    const spec = agentLaunchSpec("ibm-bob", "/p", "GO")!;
+    const spec = agentLaunchSpec("ibm-bob", "/p", "GO", { BOB_API_KEY: "k" } as NodeJS.ProcessEnv)!;
     expect(spec.args).to.deep.equal(["-p", "GO"]);
     expect(spec.resume!.argv).to.deep.equal(["chat", "--resume", "{taskId}"]);
     expect(spec.resume!.pickerArgv, "no id → Bob's own task list, never a guess").to.deep.equal(["chat", "--resume"]);
     const fromTheWalk = "Assistant Messages:      1\nTool Calls:              18\nTask ID:                 7cf32c9e9c54ac18f1519a07d741c94b\n";
     expect(spec.resume!.taskIdPattern.exec(fromTheWalk)?.[1]).to.equal("7cf32c9e9c54ac18f1519a07d741c94b");
+  });
+
+  // F196 (Policy Owner ruling 2026-12-02, "key → -p, else interactive"): bob 2.1.0's `-p` refuses without BOB_API_KEY
+  // and never uses the browser sign-in — so a person who signed in through Bob's browser was asked again.
+  it("IBM Bob with NO key: an interactive session with the protocol as its first message, no -p, no resume (F196)", () => {
+    const spec = agentLaunchSpec("ibm-bob", "/p", "GO", {} as NodeJS.ProcessEnv)!;
+    expect(spec).to.deep.equal({ cmd: "bob", args: ["GO"], detached: false, promptArgvUsed: true, promptText: "GO" });
+  });
+
+  it("IBM Bob WITH a key keeps -p and resume (F196)", () => {
+    const spec = agentLaunchSpec("ibm-bob", "/p", "GO", { BOB_API_KEY: "k" } as NodeJS.ProcessEnv)!;
+    expect(spec.args).to.deep.equal(["-p", "GO"]);
+    expect(spec.resume, "the task comes back by resume").to.not.equal(undefined);
   });
 
   it("an agent whose first message does NOT end the session gets no resume step", () => {
@@ -281,7 +294,7 @@ describe("gov-work — guided Work flow", () => {
     // `bob --help` in a container on 2026-09-11: `-p, --prompt <prompt>  Prompt to send to the agent`.
     // That verified Bob ACCEPTS the flag, not what it does: a walk on 2026-09-21 showed `-p` is one-shot — it
     // answers and exits — so the spec now also carries `resume` (asserted in its own test below).
-    expect(agentLaunchSpec("ibm-bob", "/p", "GO"))
+    expect(agentLaunchSpec("ibm-bob", "/p", "GO", { BOB_API_KEY: "k" } as NodeJS.ProcessEnv))
       .to.deep.include({ cmd: "bob", args: ["-p", "GO"], detached: false, promptArgvUsed: true, promptText: "GO" });
 
     // THE PASTE PATH IS STILL REACHABLE, and still the right answer where nobody has looked.
@@ -293,7 +306,10 @@ describe("gov-work — guided Work flow", () => {
   it("no agent is handed an argument nobody checked it accepts (#207)", () => {
     for (const a of AGENT_CATALOG.filter((c) => c.launch === "cli" && c.cmd)) {
       const spec = agentLaunchSpec(a.id, "/p", "GO")!;
-      if (a.promptArgv) expect(spec.args, a.id).to.deep.equal([...a.promptArgv].map((x) => x.replaceAll("{prompt}", "GO")));
+      // F196: a one-shot mode that needs a key falls back to the (also checked) interactive argv when none is set.
+      if (a.oneShotNeedsCredential && a.interactivePromptArgv && a.credentialEnv && !process.env[a.credentialEnv]) {
+        expect(spec.args, a.id).to.deep.equal([...a.interactivePromptArgv].map((x) => x.replaceAll("{prompt}", "GO")));
+      } else if (a.promptArgv) expect(spec.args, a.id).to.deep.equal([...a.promptArgv].map((x) => x.replaceAll("{prompt}", "GO")));
       else expect(spec.args, `${a.id}: unverified, so it launches bare`).to.deep.equal([]);
     }
   });

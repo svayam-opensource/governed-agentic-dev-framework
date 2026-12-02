@@ -514,6 +514,11 @@ export function agentLaunchSpec(
   // which `bob` rejects outright — zero positionals, and the launch died with a usage error
   // after a clean install. An entry that has not been checked launches BARE: the agent still
   // starts in the project, and its harness file is what governs the session anyway.
+  // A ONE-SHOT MODE THAT TAKES ONLY A KEY (F196, ruled 2026-12-02): with no key in the environment, start the
+  // interactive session instead, where the agent's own browser sign-in works. The caller loads a stored key first.
+  if (c.oneShotNeedsCredential && c.interactivePromptArgv && c.credentialEnv && !env[c.credentialEnv]) {
+    return { cmd: c.cmd, args: c.interactivePromptArgv.map((a) => a.replaceAll("{prompt}", inject)), detached: false, promptArgvUsed: true, promptText: inject };
+  }
   return c.promptArgv
     ? { cmd: c.cmd, args: c.promptArgv.map((a) => a.replaceAll("{prompt}", inject)), detached: false, promptArgvUsed: true, promptText: inject, ...(c.resume ? { resume: c.resume } : {}) }
     : { cmd: c.cmd, args: [], detached: false, promptToPaste: inject, promptText: inject };
