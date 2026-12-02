@@ -11,7 +11,7 @@ import * as vscode from "vscode";
 import type { GovernedApi } from "../../../src/extension";
 import type { Node } from "../../../src/vscode/views";
 
-const EXT_ID = "svayam-placeholder.governed";
+const EXT_ID = "svayam-gov.governed";
 const log = (): string[] => fs.readFileSync(process.env.GOV_STUB_LOG!, "utf8").split("\n").filter(Boolean);
 const labels = (nodes: Node[]): string[] => nodes.map((n) => (n.type === "row" ? n.row.label : n.view.label));
 
