@@ -14,11 +14,12 @@ import { openProject, type Failure, type FlowResult, type FlowUi } from "./core/
 import { GovClient } from "./core/gov-client";
 import { installCommand, UPGRADE_GOV_COMMAND } from "./core/install";
 import { nodeRunner } from "./core/runner";
+import { presetWindow, readWindowPick, WINDOW_BUTTONS, type WindowChoice } from "./core/window";
 import { ProjectsView, StatusView, type Node } from "./vscode/views";
 
 const PENDING_KEY = "governed.pendingLaunch";
 
-export type WindowChoice = "new" | "current";
+export type { WindowChoice };
 
 export interface HostUi extends FlowUi {
   chooseWindow(projectDir: string): Promise<WindowChoice | undefined>;
@@ -59,10 +60,19 @@ const defaultUi: HostUi = {
     return Promise.resolve(vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, work));
   },
   async chooseWindow(projectDir) {
-    const NEW = "New window";
-    const CURRENT = "This window";
-    const pick = await vscode.window.showInformationMessage(`Open ${projectDir}?`, { modal: true }, NEW, CURRENT);
-    return pick === NEW ? "new" : pick === CURRENT ? "current" : undefined;
+    // F197 ruling: an empty window is reused; otherwise `governed.openIn` decides, or the person is asked once.
+    const config = vscode.workspace.getConfiguration("governed");
+    const preset = presetWindow(config.get<string>("openIn", "ask"), (vscode.workspace.workspaceFolders ?? []).length > 0);
+    if (preset) return preset;
+    const pick = readWindowPick(
+      await vscode.window.showInformationMessage(
+        `Open ${projectDir}?`,
+        { modal: true, detail: "An “Always” answer is kept in the setting Governed › Open In; change it there." },
+        ...WINDOW_BUTTONS,
+      ),
+    );
+    if (pick?.remember) await config.update("openIn", pick.remember, vscode.ConfigurationTarget.Global);
+    return pick?.where;
   },
 };
 

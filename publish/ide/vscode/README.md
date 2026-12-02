@@ -45,7 +45,9 @@ assigned to. Select the shield button to check it on every board; that costs one
 
   Only **Start it now** starts it. The extension never starts a project without that yes.
 
-When the project is ready, the extension asks whether to open it in a **new window** or **this window**. Then it
+When the project is ready, it opens. A window with no folder open is reused. Otherwise the extension asks: **New
+window**, **This window**, or **Always …** one of them. An "Always" answer is saved in the setting
+`governed.openIn` (Governed › Open In), so you're asked once; change it there any time. Then it
 opens your agent with the session-start prompt:
 
 | Agent | Opens in |
