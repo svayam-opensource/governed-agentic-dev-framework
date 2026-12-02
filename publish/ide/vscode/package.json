@@ -3,7 +3,7 @@
   "displayName": "Governed",
   "description": "Start or join a governed project from VS Code, Cursor or Windsurf. A thin shell over the gov client (gov ide).",
   "version": "0.1.0",
-  "publisher": "svayam-placeholder",
+  "publisher": "svayam-gov",
   "license": "MIT",
   "private": true,
   "repository": {
