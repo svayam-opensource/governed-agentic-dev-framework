@@ -147,6 +147,13 @@
           "type": "string",
           "default": "",
           "markdownDescription": "The `gov` executable to run. Empty means `gov` on your PATH."
+        },
+        "governed.openIn": {
+          "type": "string",
+          "enum": ["ask", "new", "current"],
+          "enumDescriptions": ["Ask which window (an empty window is always reused).", "Always open the project in a new window.", "Always open the project in this window."],
+          "default": "ask",
+          "markdownDescription": "Where a project opens when this window already has a folder open. A window with no folder is always reused."
         }
       }
     }
