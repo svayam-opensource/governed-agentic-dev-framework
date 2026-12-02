@@ -286,7 +286,11 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     variants: [
       { kind: "cli", label: "in the terminal", cmd: "codex",
         install: { npm: "@openai/codex", url: "https://developers.openai.com/codex/cli" },
-        login: ["codex", "login"] },
+        // `--device-auth` (PRJ-121 F196, Policy Owner ruling 2026-12-02). Plain `codex login` waits for a browser
+        // callback on 127.0.0.1:1455, which a host browser cannot reach in a container or over SSH; codex 0.173.0 says
+        // so itself ("On a remote or headless machine? Use `codex login --device-auth`"). Seen on a fresh Ubuntu
+        // container, 2026-12-02: a plain link and a one-time code, which work from any browser.
+        login: ["codex", "login", "--device-auth"] },
       { kind: "extension", label: "in VS Code", extensionId: "openai.chatgpt", hosts: ["code", "cursor", "windsurf"] },
     ] },
   { id: "gemini-code-assist", tool: "Gemini Code Assist", launch: "cli", cmd: "gemini",
@@ -315,7 +319,12 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     signupUrl: "https://github.com/features/copilot", vendor: "GitHub",
     variants: [
       { kind: "cli", label: "in the terminal", cmd: "copilot",
-        install: { npm: "@github/copilot", url: "https://github.com/features/copilot/cli" } },
+        install: { npm: "@github/copilot", url: "https://github.com/features/copilot/cli" },
+        // PRJ-121 F196, Policy Owner ruling 2026-12-02. gov offered NO sign-in for Copilot (skip only), and the first
+        // launch said "Please use /login to sign in". `--device-code`, not plain `copilot login`: plain chose the web
+        // flow with a 127.0.0.1 callback under docker. Seen, copilot 1.0.118, fresh Ubuntu container: "visit
+        // https://github.com/login/device and enter code …".
+        login: ["copilot", "login", "--device-code"] },
       { kind: "extension", label: "in VS Code", extensionId: "GitHub.copilot", hosts: ["code", "cursor", "windsurf"] },
     ] },
   // A standalone editor, like Cursor: the editor IS the agent, so there is no
@@ -349,7 +358,12 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     promptArgv: ["{prompt}"],
     install: { npm: "cline", url: "https://cline.bot" }, vendor: "Cline",
     variants: [
-      { kind: "cli", label: "in the terminal", cmd: "cline", install: { npm: "cline", url: "https://cline.bot" } },
+      { kind: "cli", label: "in the terminal", cmd: "cline", install: { npm: "cline", url: "https://cline.bot" },
+        // PRJ-121 F196, Policy Owner ruling 2026-12-02. gov offered NO sign-in for Cline, and a launch on a machine not
+        // signed in stopped at "Unauthorized… re-authenticate". cline 3.0.76 --help: `auth  Authenticate a provider and
+        // configure what model is used`. Seen on a fresh Ubuntu container: a short menu; "Sign in with Cline" gives a
+        // device code and a plain link.
+        login: ["cline", "auth"] },
       { kind: "extension", label: "in VS Code", extensionId: "saoudrizwan.claude-dev", hosts: ["code", "cursor", "windsurf"] },
     ] },
   // Also a CLI now, and the BINARY IS NOT THE ID: npm `@continuedev/cli` installs `cn`
