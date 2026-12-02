@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Svayam Infoware Pvt. Ltd.
 /** `gov agent` — report, and the install plan (#196). */
+import { AGENT_CATALOG } from "../../src/cli/agent-catalog.js";
 import { expect } from "chai";
 import { agentReport, formatAgentReport, planAgentInstall } from "../../src/cli/agent-verb.js";
 
@@ -89,6 +90,12 @@ describe("gov-work — gov agent install (#196)", () => {
     const copilot = planAgentInstall("github-copilot", [{ id: "github-copilot" }], () => false);
     expect(codex.ok && codex.signIn).to.deep.equal(["codex", "login", "--device-auth"]);
     expect(copilot.ok && copilot.signIn).to.deep.equal(["copilot", "login", "--device-code"]);
+  });
+
+  it("Gemini signs itself in, once — gov takes no key and offers no key screen (F196, ruled 2026-12-02)", () => {
+    const g = AGENT_CATALOG.find((a) => a.id === "gemini-code-assist")!;
+    expect(g.credentialEnv, "no GEMINI_API_KEY capture").to.equal(undefined);
+    expect(g.signsInItself).to.equal(true);
   });
 
   it("offers Cline a sign-in: `cline auth` (F196)", () => {

@@ -305,7 +305,12 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
       + ".agents/skills/gov-verify-agents/SKILL.md and .gemini/skills/gov-verify-gem/SKILL.md with gov's front matter "
       + "(name, description, gov-ids, policy-version) as [Enabled] workspace skills. No model run: no credentials here.",
     install: { npm: "@google/gemini-cli", url: "https://github.com/google-gemini/gemini-cli" },
-    credentialEnv: "GEMINI_API_KEY", signupUrl: "https://aistudio.google.com/apikey", vendor: "Google",
+    // GEMINI SIGNS ITSELF IN; gov takes no key (PRJ-121 F196, Policy Owner ruling 2026-12-02: "Let Gemini sign in").
+    // gov used to store GEMINI_API_KEY and pass it, but gemini 0.71.1 still opens its first-run "How would you like to
+    // authenticate" menu and then its own key box — the key was asked for twice. Read in its code: only Gemini's own
+    // setting `security.auth.selectedType` skips that menu; GEMINI_DEFAULT_AUTH_TYPE merely pre-selects an item. So
+    // Gemini's menu does the one sign-in: Google (a plain URL + paste code, works in a container) or its own key box.
+    signsInItself: true, signupUrl: "https://aistudio.google.com/apikey", vendor: "Google",
     variants: [
       { kind: "cli", label: "in the terminal", cmd: "gemini",
         install: { npm: "@google/gemini-cli", url: "https://github.com/google-gemini/gemini-cli" } },

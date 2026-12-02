@@ -42,7 +42,8 @@ const EXPECTED: Readonly<Record<string, {
   "claude-code":        { install: "npm",    launch: "cli", prompt: "argv",  credEnv: "ANTHROPIC_API_KEY" },
   "cursor":             { install: "script", launch: "cli", prompt: "argv",  credEnv: null },
   "openai-codex":       { install: "npm",    launch: "cli", prompt: "argv", credEnv: "OPENAI_API_KEY" },
-  "gemini-code-assist": { install: "npm",    launch: "cli", prompt: "argv", credEnv: "GEMINI_API_KEY" },
+  // F196 (ruled 2026-12-02): Gemini signs itself in; gov takes no key for it.
+  "gemini-code-assist": { install: "npm",    launch: "cli", prompt: "argv", credEnv: null },
   "github-copilot":     { install: "npm",    launch: "cli", prompt: "argv", credEnv: null },
   "windsurf":           { install: "url",    launch: "ide", prompt: "paste", credEnv: null },
   // Both shipped CLIs after these entries were written; the catalog said otherwise until
