@@ -208,7 +208,28 @@ export interface WorkFlowOpts {
    *  says "Continue the current project" in PROJECT context; the flow used to list every project anyway
    *  (a walk, 2026-09-22). With this set, Work goes straight to it. */
   readonly currentProject?: string;
+  /**
+   * Told, once, how the flow ended — as data, beside the lines it prints (PRJ-121 F197, Policy Owner 2026-12-02).
+   *
+   * `gov ide open` IS `gov work --project … --no-launch`; it must not become a second copy of this flow that a later
+   * fix reaches only half of. But an IDE plugin needs the ending as a fact it can branch on (the project folder, the
+   * kickoff prompt, "this needs --seed"), not as prose meant for a person. So the flow reports the outcomes it
+   * already decides, at the line where it decides them, and every other caller passes nothing and is unchanged.
+   */
+  readonly onOutcome?: (o: WorkOutcome) => void;
 }
+
+/** How a work flow ended, for {@link WorkFlowOpts.onOutcome}. Every kind is one the flow already prints. */
+export type WorkOutcome =
+  | { readonly kind: "ready"; readonly projectId: string; readonly projectDir: string; readonly kickoffPrompt: string; readonly setUp: "seeded" | "joined" | "already-here" }
+  | { readonly kind: "needs-seed"; readonly projectId: string }
+  | { readonly kind: "seed-blocked"; readonly projectId: string; readonly lines: readonly string[] }
+  | { readonly kind: "no-access"; readonly projectId: string }
+  | { readonly kind: "no-match"; readonly pattern: string; readonly available: readonly string[] }
+  | { readonly kind: "ambiguous"; readonly pattern: string; readonly matches: readonly string[] }
+  | { readonly kind: "branch-unknown"; readonly projectId: string }
+  | { readonly kind: "github-unreachable"; readonly failure: string }
+  | { readonly kind: "setup-failed"; readonly projectId: string; readonly step: "seed" | "join"; readonly code: number };
 
 // `matchProjects` moved to `project-picker.ts` with the rest of the matching, and is re-exported here
 // because every caller and test already imports it from this module. The picker's `/text` search is a
@@ -1028,6 +1049,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
   const { print } = deps;
   const set = pickerSettings(opts);
   const interactive = opts.interactive ?? true;
+  const outcome = (o: WorkOutcome): void => opts.onOutcome?.(o);
   print("");
   print("  Work — start / continue a project");
 
@@ -1089,6 +1111,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
         print(`  '${picked.projectId}' is already cloned here, so gov can open it without GitHub.`);
       } else {
         if (localHits.length > 1) print(`  On this machine: ${localHits.map((l) => l.projectId).join(", ")} — name one exactly.`);
+        outcome({ kind: "github-unreachable", failure });
         return 1;
       }
     }
@@ -1103,12 +1126,14 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
       if (hits.length === 0) {
         print(`  No project matches '${opts.projectPattern}'.`);
         if (all.length) print(`  Available: ${all.slice(0, 10).map((i) => i.projectId).join(", ")}${all.length > 10 ? ", …" : ""}`);
+        outcome({ kind: "no-match", pattern: opts.projectPattern, available: all.map((i) => i.projectId) });
         return 1;
       }
       if (hits.length === 1) { picked = hits[0]!; decide("project", picked.projectId, `--project=${opts.projectPattern} matched one`, "gov-work:cli:work-flow", "runWorkFlow", { candidates: all.length }); }
       else if (!interactive) {
         print(`  '${opts.projectPattern}' matches ${hits.length} projects: ${hits.map((i) => i.projectId).join(", ")}`);
         print("  Narrow the pattern — with no terminal there is nobody to ask.");
+        outcome({ kind: "ambiguous", pattern: opts.projectPattern, matches: hits.map((i) => i.projectId) });
         return 2;
       } else {
         print("");
@@ -1145,6 +1170,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
   if (!fromLocal && !deps.canWriteBoard(p.boardNumber)) {
     print(`  You don't have write access to '${p.title}' (its GitHub Project board).`);
     print("  Ask an owner to grant access (`gov manage`), then retry.");
+    outcome({ kind: "no-access", projectId: p.projectId });
     return 1;
   }
   // SKIPPED IS NOT THE SAME AS PASSED, and the difference has to be visible (2026-09-28). The zero-call promise
@@ -1177,6 +1203,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     print(`  gov could not check whether '${p.projectId}' has been seeded — the governance repo's remote did not answer`);
     print(`  for its project branch ${deriveBranch(p.projectId)} (offline, or no access to the repo?).`);
     print(`  Check your connection and your sign-in (${GH_SIGNIN_HINT}), then retry.`);
+    outcome({ kind: "branch-unknown", projectId: p.projectId });
     return 1;
   }
 
@@ -1189,6 +1216,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     if (blocked) {
       print(`  '${p.projectId}' has not been started yet, and it cannot be started here:`);
       for (const line of blocked) print(line);
+      outcome({ kind: "seed-blocked", projectId: p.projectId, lines: blocked });
       return 1;
     }
     // SEEDING IS ORG-VISIBLE — branches in every repo, an anchor issue, an assignment. Choosing a
@@ -1199,6 +1227,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
       if (!interactive) {
         print(msg);
         print(`  Authorise it explicitly:  gov work --project=${opts.projectPattern} --seed`);
+        outcome({ kind: "needs-seed", projectId: p.projectId });
         return 1;
       }
       print(msg);
@@ -1237,7 +1266,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
         print("  Left alone. Add it to org-config.yaml yourself when you are ready.");
       }
     }
-    if (code !== 0) return code;
+    if (code !== 0) { outcome({ kind: "setup-failed", projectId: p.projectId, step: "seed", code }); return code; }
   } else if (state === "not-cloned") {
     // THE BOARD URL, NOT THE ID (#206). `join` opens with `parseBoardUrl`, so an id got as far
     // as "Not a GitHub Project URL: PRJ-5-…" and no further. The seed call above always passed
@@ -1245,7 +1274,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     // machine through it.
     print(`  Cloning your workspace for '${p.projectId}'…`);
     const code = await deps.run(["join", p.url]);
-    if (code !== 0) return code;
+    if (code !== 0) { outcome({ kind: "setup-failed", projectId: p.projectId, step: "join", code }); return code; }
   }
 
   // So an agent launched at <project> — OR inside any of its code-repo clones — runs session-start.
@@ -1268,6 +1297,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
   if (opts.noLaunch) {
     decide("launch", "none", "--no-launch: the project is set up and nothing is started", "gov-work:cli:work-flow", "runWorkFlow", { project: p.projectId });
     print("  (--no-launch: nothing started. Work there with `gov task <issue-url>` and `gov merge <issue-url>`.)");
+    outcome({ kind: "ready", projectId: p.projectId, projectDir, kickoffPrompt: kickoff(), setUp: seededNow ? "seeded" : state === "not-cloned" ? "joined" : "already-here" });
     return 0;
   }
 

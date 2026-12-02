@@ -187,6 +187,28 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     seeAlso: ["work", "preferences"],
   },
 
+  {
+    name: "ide", audience: "you",
+    summary: "the JSON answers an IDE plugin reads: status, projects, open a project, agents",
+    usage: "status | projects [--check-access] | open <project-id> [--seed] [--agent <id>] | agents",
+    where: "anywhere. Every call prints exactly one JSON object on stdout and never asks a question",
+    args: [
+      { name: "status", what: "gov's version, who you are signed in as, your organization, and each missing setup step with the command that fixes it" },
+      { name: "projects", what: "the open projects on your organization's boards: started or not, cloned on this machine or not, and your access" },
+      { name: "open <project-id>", what: "set the project up here exactly as `gov work --project <id> --no-launch` does, and answer with its folder, the agent to open and the session-start prompt" },
+      { name: "agents", what: "the agents your organization approves, each with the ways it can run — its CLI, its editor, its IDE extension id" },
+    ],
+    flags: [
+      { name: "--check-access", what: "projects: also ask GitHub whether you can write each board you are not assigned to — one call per board, so it is slower" },
+      { name: "--seed", what: "open: allow STARTING a project nobody has started yet. It is visible to your whole organization, so a plugin passes it only after you agree" },
+      { name: "--agent <id>", what: "open: the agent you will open. Without it, gov answers with the one you used last time on the project, else your organization's default" },
+    ],
+    examples: ["gov ide status", "gov ide projects", "gov ide open PRJ-43-billing --agent claude-code", "gov ide agents"],
+    changes: "`gov help ide-plugins` describes the JSON each call answers with. `status`, `projects` and `agents` change nothing. `open` clones the project's repos if they are not here, puts each on the project branch and writes the agent harness and the governance snapshot into the project folder; with `--seed` on a project nobody has started, it also starts it (branches in every repo, an anchor issue, and you assigned). It never starts an agent, an editor or a shell — the IDE does that",
+    exit: [...EXIT_USUAL, { code: 1, means: "open: the project is not started and --seed was not given (the JSON error's code is needs-seed)" }],
+    seeAlso: ["work", "agent", "doctor"],
+  },
+
   // ── your agent runs these (you can too) ────────────────────────────────────────────────────────────────
   {
     name: "seed", audience: "agent",
