@@ -83,6 +83,14 @@ describe("gov-work — gov agent install (#196)", () => {
     expect(p.message).to.contain("gov agent approve claude-code");
   });
 
+  // PRJ-121 F196 (Policy Owner rulings 2026-12-02): sign-in routes that work in a container — a link and a code.
+  it("signs Codex and Copilot in with a device code, not a 127.0.0.1 browser callback (F196)", () => {
+    const codex = planAgentInstall("openai-codex", [{ id: "openai-codex" }], () => false);
+    const copilot = planAgentInstall("github-copilot", [{ id: "github-copilot" }], () => false);
+    expect(codex.ok && codex.signIn).to.deep.equal(["codex", "login", "--device-auth"]);
+    expect(copilot.ok && copilot.signIn).to.deep.equal(["copilot", "login", "--device-code"]);
+  });
+
   it("installs an approved npm agent", () => {
     const p = planAgentInstall("claude-code", [{ id: "claude-code" }], () => false);
     expect(p.ok).to.equal(true);
