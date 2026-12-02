@@ -346,7 +346,12 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     promptArgv: ["{prompt}"],
     install: { npm: "cline", url: "https://cline.bot" }, vendor: "Cline",
     variants: [
-      { kind: "cli", label: "in the terminal", cmd: "cline", install: { npm: "cline", url: "https://cline.bot" } },
+      { kind: "cli", label: "in the terminal", cmd: "cline", install: { npm: "cline", url: "https://cline.bot" },
+        // PRJ-121 F196, Policy Owner ruling 2026-12-02. gov offered NO sign-in for Cline, and a launch on a machine not
+        // signed in stopped at "Unauthorized… re-authenticate". cline 3.0.76 --help: `auth  Authenticate a provider and
+        // configure what model is used`. Seen on a fresh Ubuntu container: a short menu; "Sign in with Cline" gives a
+        // device code and a plain link.
+        login: ["cline", "auth"] },
       { kind: "extension", label: "in VS Code", extensionId: "saoudrizwan.claude-dev", hosts: ["code", "cursor", "windsurf"] },
     ] },
   // Also a CLI now, and the BINARY IS NOT THE ID: npm `@continuedev/cli` installs `cn`

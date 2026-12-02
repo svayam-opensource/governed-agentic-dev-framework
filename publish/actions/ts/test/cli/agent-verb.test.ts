@@ -91,6 +91,11 @@ describe("gov-work — gov agent install (#196)", () => {
     expect(copilot.ok && copilot.signIn).to.deep.equal(["copilot", "login", "--device-code"]);
   });
 
+  it("offers Cline a sign-in: `cline auth` (F196)", () => {
+    const cline = planAgentInstall("cline", [{ id: "cline" }], () => false);
+    expect(cline.ok && cline.signIn).to.deep.equal(["cline", "auth"]);
+  });
+
   it("installs an approved npm agent", () => {
     const p = planAgentInstall("claude-code", [{ id: "claude-code" }], () => false);
     expect(p.ok).to.equal(true);
