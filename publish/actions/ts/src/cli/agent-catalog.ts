@@ -274,7 +274,11 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     variants: [
       { kind: "cli", label: "in the terminal", cmd: "codex",
         install: { npm: "@openai/codex", url: "https://developers.openai.com/codex/cli" },
-        login: ["codex", "login"] },
+        // `--device-auth` (PRJ-121 F196, Policy Owner ruling 2026-12-02). Plain `codex login` waits for a browser
+        // callback on 127.0.0.1:1455, which a host browser cannot reach in a container or over SSH; codex 0.173.0 says
+        // so itself ("On a remote or headless machine? Use `codex login --device-auth`"). Seen on a fresh Ubuntu
+        // container, 2026-12-02: a plain link and a one-time code, which work from any browser.
+        login: ["codex", "login", "--device-auth"] },
       { kind: "extension", label: "in VS Code", extensionId: "openai.chatgpt", hosts: ["code", "cursor", "windsurf"] },
     ] },
   { id: "gemini-code-assist", tool: "Gemini Code Assist", launch: "cli", cmd: "gemini",
