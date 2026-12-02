@@ -10,6 +10,15 @@ describe("contract: reading one gov ide answer", () => {
     assert.deepEqual(o, { kind: "ok", value: { org: "acme" } });
   });
 
+  it("reads needs-seed's consent only when it is whole", () => {
+    const whole = { title: "T", text: "X", confirm: "C" };
+    const o = readAnswer(failure("needs-seed", "m", {}, undefined, { consent: whole }));
+    assert.ok(o.kind === "error" && o.error.consent);
+    assert.deepEqual(o.kind === "error" && o.error.consent, whole);
+    const p = readAnswer(failure("needs-seed", "m", {}, undefined, { consent: { title: "T", text: "" } }));
+    assert.equal(p.kind === "error" && p.error.consent, undefined);
+  });
+
   it("reads an error in the contract's shape, keeping the extra fields", () => {
     const o = readAnswer(failure("needs-seed", "not started", { project: "PRJ-4-x" }, "gov ide open PRJ-4-x --seed"));
     assert.equal(o.kind, "error");

@@ -38,10 +38,10 @@ assigned to. Select the shield button to check it on every board; that costs one
 
 - **Join** (on a started project) clones the project's repos, puts them on the project branch and writes the
   agent's instructions. Nothing is visible to anyone else.
-- **Start** (on a project nobody has started) asks you first, the same way `gov work` does:
+- **Start** (on a project nobody has started) asks you first, in the words `gov work` uses (gov supplies them):
 
-  > 'PRJ-…' has not been started by anyone yet — seeding creates branches, an anchor issue and assigns you.
-  > Starting it is visible to your whole organization.
+  > 'PRJ-…' has not been started by anyone yet. Starting it is visible to your whole organization: it creates
+  > branches and an anchor issue, and assigns you.
 
   Only **Start it now** starts it. The extension never starts a project without that yes.
 

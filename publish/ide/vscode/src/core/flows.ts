@@ -13,15 +13,14 @@ import type { AgentRow, OpenAnswer, Outcome } from "./contract";
 import type { GovClient } from "./gov-client";
 
 /**
- * The consent, worded as `gov work` words it (work-flow.ts: "'<id>' has not been started by anyone yet —
- * seeding creates branches, an anchor issue and assigns you." / "Start it now? (y/N)"), plus the sentence
- * `gov ide`'s needs-seed error adds: who will see it.
+ * The consent. gov sends the words in the needs-seed error's `consent` field (PRJ-121 F197 ruling 2026-12-02: one
+ * wording, in gov, shared with `gov work`). This copy is only for a gov from before that field: same words.
  */
 export const START_CONSENT = {
   title: (id: string): string => `Start ${id}?`,
   detail: (id: string): string =>
-    `'${id}' has not been started by anyone yet — seeding creates branches, an anchor issue and assigns you. ` +
-    "Starting it is visible to your whole organization.",
+    `'${id}' has not been started by anyone yet. Starting it is visible to your whole organization: it creates ` +
+    "branches and an anchor issue, and assigns you.",
   confirm: "Start it now",
 } as const;
 
@@ -44,7 +43,8 @@ export async function openProject(client: GovClient, ui: FlowUi, projectId: stri
   let o = await ui.progress(`Setting up ${projectId}…`, () => client.open(projectId));
 
   if (o.kind === "error" && o.error.code === "needs-seed") {
-    const yes = await ui.confirmStart(projectId, START_CONSENT.title(projectId), START_CONSENT.detail(projectId), START_CONSENT.confirm);
+    const c = o.error.consent ?? { title: START_CONSENT.title(projectId), text: START_CONSENT.detail(projectId), confirm: START_CONSENT.confirm };
+    const yes = await ui.confirmStart(projectId, c.title, c.text, c.confirm);
     if (!yes) return { kind: "declined" };
     o = await ui.progress(`Starting ${projectId}…`, () => client.open(projectId, { seed: true }));
   }
