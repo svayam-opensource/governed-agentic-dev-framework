@@ -18,6 +18,22 @@ export interface IdeError {
   readonly message: string;
   /** The exact terminal command that fixes it, when there is one. */
   readonly fix?: string;
+  /** needs-seed only: the consent to show, worded by gov (the same words `gov work` asks with). Older gov: absent. */
+  readonly consent?: SeedConsent;
+}
+
+export interface SeedConsent {
+  readonly title: string;
+  readonly text: string;
+  readonly confirm: string;
+}
+
+/** gov's consent, if it sent a whole one; a partial or malformed one is ignored (the plugin's fallback is used). */
+function readConsent(v: unknown): SeedConsent | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const c = v as Record<string, unknown>;
+  const ok = (x: unknown): x is string => typeof x === "string" && x.trim() !== "";
+  return ok(c.title) && ok(c.text) && ok(c.confirm) ? { title: c.title, text: c.text, confirm: c.confirm } : undefined;
 }
 
 export interface MissingStep {
@@ -136,11 +152,12 @@ export function readAnswer<T>(r: RunResult): Outcome<T> {
     return { kind: "contract-mismatch", got, upgrade: got !== null && got > SUPPORTED_CONTRACT ? "plugin" : "gov", detail: `contract ${String(c)}` };
   }
   if (json.ok === false) {
-    const e = (json.error ?? {}) as Partial<IdeError>;
+    const e = (json.error ?? {}) as Partial<Record<keyof IdeError, unknown>>;
+    const consent = readConsent(e.consent);
     const { contract: _c, ok: _o, error: _e, ...extra } = json;
     return {
       kind: "error",
-      error: { code: String(e.code ?? "unknown"), message: String(e.message ?? "gov reported an error."), ...(e.fix ? { fix: String(e.fix) } : {}) },
+      error: { code: String(e.code ?? "unknown"), message: String(e.message ?? "gov reported an error."), ...(e.fix ? { fix: String(e.fix) } : {}), ...(consent ? { consent } : {}) },
       exit: r.code,
       extra,
     };

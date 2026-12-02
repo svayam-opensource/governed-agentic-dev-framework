@@ -35,8 +35,8 @@ import { agentReport, type AgentReportFacts } from "./agent-verb.js";
 import { chooseAgent } from "./agent-choice.js";
 import { readLastAgent, writeLastAgent } from "./last-agent.js";
 import {
-  agentKindFromFlag, candidateProjects, NOT_STARTED, runWorkFlow, unauthorizedAgentLines,
-  type WorkFlowDeps, type WorkOutcome,
+  agentKindFromFlag, candidateProjects, NOT_STARTED, runWorkFlow, seedConsent, unauthorizedAgentLines,
+  type SeedConsent, type WorkFlowDeps, type WorkOutcome,
 } from "./work-flow.js";
 
 /** The contract version every answer carries. See the header for when it changes. */
@@ -48,6 +48,8 @@ export interface IdeError {
   readonly message: string;
   /** The exact terminal command that fixes it, when there is one. */
   readonly fix?: string;
+  /** needs-seed only: the consent to show the person, worded once in gov (`seedConsent`). Added in contract 1. */
+  readonly consent?: SeedConsent;
 }
 
 /** One call's answer: the exit code and the JSON body (without `contract` and `ok`, which `ideJson` adds). */
@@ -346,6 +348,7 @@ function outcomeError(o: Exclude<WorkOutcome, { kind: "ready" }>, asked: string)
         code: "needs-seed",
         message: `'${o.projectId}' has not been started by anyone yet. Starting it is visible to your whole organization: it creates branches and an anchor issue, and assigns you. Ask first, and pass --seed only after a yes.`,
         fix: `gov ide open ${o.projectId} --seed`,
+        consent: seedConsent(o.projectId),
       }, { project: o.projectId });
     case "seed-blocked":
       return ideFail(1, { code: "seed-blocked", message: o.lines.map((l) => l.trim()).filter(Boolean).join(" "), fix: "gov upgrade" }, { project: o.projectId });

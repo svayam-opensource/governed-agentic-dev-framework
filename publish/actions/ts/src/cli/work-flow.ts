@@ -1228,7 +1228,8 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     // `(not started)` entry from the menu IS consent; a regex that happened to match one is not. So a
     // pattern-selected project asks first, and with no terminal it refuses and names the flag.
     if (opts.projectPattern && !opts.seedOk) {
-      const msg = `  '${p.projectId}' has not been started by anyone yet — seeding creates branches, an anchor issue and assigns you.`;
+      const consent = seedConsent(p.projectId);
+      const msg = `  ${consent.text}`;
       if (!interactive) {
         print(msg);
         print(`  Authorise it explicitly:  gov work --project=${opts.projectPattern} --seed`);
@@ -1236,7 +1237,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
         return 1;
       }
       print(msg);
-      const yes = (await deps.prompt("  Start it now? (y/N) ")).trim().toLowerCase();
+      const yes = (await deps.prompt(`  ${consent.confirm}? (y/N) `)).trim().toLowerCase();
       if (!/^y(es)?$/.test(yes)) { print("  Left alone."); return 0; }
     }
     print(`  Initializing '${p.title}' (seed → branch → clone)…`);
@@ -1542,4 +1543,26 @@ const exitOf = (r: LaunchResult): number => (typeof r === "number" ? r : 1);
 function kindOf(offer: readonly { readonly candidate: AgentCandidate }[], id: string): AgentKind {
   const picked = offer.find((o) => o.candidate.id === id)?.candidate;
   return picked === CURSOR_GUI ? "cursor-gui" : id;
+}
+
+/**
+ * THE ONE WORDING OF "START THIS PROJECT?" (PRJ-121 F197, Policy Owner ruling 2026-12-02). `gov work` prints it
+ * before seeding, and `gov ide open` sends it in the needs-seed error's `consent` field, so every IDE plugin shows
+ * the person this text instead of keeping its own copy. Change it here and every surface changes with it.
+ */
+export interface SeedConsent {
+  /** A dialog title. */
+  readonly title: string;
+  /** What starting does, and who sees it. */
+  readonly text: string;
+  /** The yes button's label (and `gov work`'s question, with a "?"). */
+  readonly confirm: string;
+}
+
+export function seedConsent(projectId: string): SeedConsent {
+  return {
+    title: `Start ${projectId}?`,
+    text: `'${projectId}' has not been started by anyone yet. Starting it is visible to your whole organization: it creates branches and an anchor issue, and assigns you.`,
+    confirm: "Start it now",
+  };
 }

@@ -1747,6 +1747,6 @@ gov ide agents      { source, default, agents: [{ id, tool, variants: [{ kind, e
 ```
 
 Starting a project nobody has started is visible to your whole organization. So `gov ide open` refuses
-it with the error code needs-seed, the plugin asks you as `gov work` would, and it passes --seed only
-after you agree. A plugin never signs you in to anything: sign-ins it shows as a terminal command. And
+it with the error code needs-seed and a `consent` field ({ title, text, confirm }): the words `gov work`
+asks with. The plugin shows them, and it passes --seed only after you agree. A plugin never signs you in to anything: sign-ins it shows as a terminal command. And
 setting your organization up (adopting or joining) is done by running `gov` in a terminal.

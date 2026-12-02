@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import {
   IDE_CONTRACT, exactProjectPattern, ideAgents, ideJson, ideOpen, ideProjects, ideStatus, parseIdeArgs, type IdeResult,
 } from "../../src/cli/ide-verb.js";
-import type { WorkFlowDeps } from "../../src/cli/work-flow.js";
+import { seedConsent, type WorkFlowDeps } from "../../src/cli/work-flow.js";
 import type { Projects } from "../../src/lifecycle/project-list.js";
 import type { AnchorCreator, AnchorInfo } from "../../src/lifecycle/anchor.js";
 import type { Fs } from "../../src/lifecycle/fs-io.js";
@@ -229,6 +229,9 @@ describe("gov ide open — `gov work --project … --no-launch`, answered as JSO
     expect(err.code).to.equal("needs-seed");
     expect(err.message).to.match(/visible to your whole organization/).and.to.match(/--seed/);
     expect(err.fix).to.equal("gov ide open PRJ-9-infra --seed");
+    // F197 ruling: the words the person sees come from gov — the same ones `gov work` asks with.
+    expect((err as { consent?: unknown }).consent).to.deep.equal(seedConsent("PRJ-9-infra"));
+    expect(seedConsent("PRJ-9-infra").text).to.match(/visible to your whole organization/);
     expect(ran.map((a) => a[0]), "nothing was seeded").to.not.include("seed");
     expect(asked, "and nobody was asked in its place").to.deep.equal([]);
   });

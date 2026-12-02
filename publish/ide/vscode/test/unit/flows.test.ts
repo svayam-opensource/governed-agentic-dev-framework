@@ -39,11 +39,17 @@ describe("flows: Join and Start", () => {
     assert.ok(r.calls.every((c) => !c.includes("--seed")));
   });
 
-  it("the consent says what gov work says, and who sees it", async () => {
+  it("shows gov's own consent words when gov sends them (F197 ruling: one wording, in gov)", async () => {
+    const u = ui({ consent: false });
+    const consent = { title: "Start it?", text: "gov's words for the person.", confirm: "Yes, start" };
+    await openProject(new GovClient(new StubRunner(() => failure("needs-seed", "x", {}, undefined, { consent }))), u, "PRJ-4-new");
+    assert.equal(u.asked[0], "PRJ-4-new|Start it?|gov's words for the person.");
+  });
+
+  it("an older gov with no consent field: the same words, from the plugin's copy", async () => {
     const u = ui({ consent: false });
     await openProject(new GovClient(new StubRunner(() => failure("needs-seed", "x"))), u, "PRJ-4-new");
     assert.equal(u.asked[0], `PRJ-4-new|Start PRJ-4-new?|${START_CONSENT.detail("PRJ-4-new")}`);
-    assert.match(u.asked[0]!, /seeding creates branches, an anchor issue and assigns you/);
     assert.match(u.asked[0]!, /visible to your whole organization/);
   });
 
