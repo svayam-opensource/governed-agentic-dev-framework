@@ -1856,6 +1856,12 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         }
       }
 
+      // THE STORED KEY IS LOADED BEFORE THE LAUNCH IS CHOSEN (F196): whether IBM Bob runs `-p` or interactive depends
+      // on whether its key is present, so loading it afterwards would pick the wrong route for a key gov stored.
+      const credEnv = AGENT_CATALOG.find((a) => a.id === agent)?.credentialEnv;
+      // A LATER SESSION GETS THE KEY TOO. It used to start without it whenever the person had not exported it
+      // themselves — so a key pasted once was gone the moment gov exited (walk, 2026-09-21).
+      if (credEnv) loadStoredKey(agent, AGENT_CATALOG.find((a) => a.id === agent)?.tool ?? agent, credEnv, config.agentWorkRoot, me ?? "", process.stderr);
       const s = agentLaunchSpec(agent, cwd, inject);
       // NO SILENT SHELL (#199). An agent gov cannot start is said out loud, with the directory, so
       // the person can start it themselves. Substituting a shell here is what let five approved
@@ -1940,10 +1946,7 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
       // correctly and then launched the agent without it — and gov's output is identical
       // either way, because storing and passing are different acts and only one of them shows.
       // The env var's PRESENCE is recorded, never its value (no secret in a log).
-      const credEnv = AGENT_CATALOG.find((a) => a.id === agent)?.credentialEnv;
-      // A LATER SESSION GETS THE KEY TOO. It used to start without it whenever the person had not exported it
-      // themselves — so a key pasted once was gone the moment gov exited (walk, 2026-09-21).
-      if (credEnv) loadStoredKey(agent, AGENT_CATALOG.find((a) => a.id === agent)?.tool ?? agent, credEnv, config.agentWorkRoot, me ?? "", process.stderr);
+      // (the stored key was loaded above, before the launch was chosen)
       // `args` WENT IN UNREDACTED while every other logged invocation passed through `redactArgv`
       // (run-process.ts). For eight of ten agents `args` is the whole session-start prompt, so anything a prompt
       // carries went to the log with it — and the inconsistency was invisible, because this is the one place that

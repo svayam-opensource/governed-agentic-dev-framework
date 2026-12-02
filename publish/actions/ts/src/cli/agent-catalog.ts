@@ -131,6 +131,18 @@ export interface AgentCandidate {
    */
   readonly resume?: { readonly argv: readonly string[]; readonly pickerArgv: readonly string[]; readonly taskIdPattern: RegExp };
   /**
+   * WHEN THE ONE-SHOT MODE TAKES ONLY A KEY (PRJ-121 F196, Policy Owner ruling 2026-12-02: "key → -p, else interactive").
+   *
+   * IBM Bob's `-p` never uses a browser sign-in: with no BOB_API_KEY it stops with "Bob API key is required" (seen,
+   * bob 2.1.0, fresh Ubuntu container). gov launched `-p` for everybody, so a person who signed in through Bob's
+   * browser was refused, sent to sign in again, and finally asked for a key: two sign-ins, and the first one never
+   * counted. With this set, `promptArgv` (+ `resume`) is used only when `credentialEnv` holds a key; otherwise gov
+   * starts `interactivePromptArgv`, an interactive session with the protocol as its first message, where the
+   * browser sign-in works.
+   */
+  readonly oneShotNeedsCredential?: true;
+  readonly interactivePromptArgv?: readonly string[];
+  /**
    * HOW TO RUN IT WITH NOBODY AT THE TERMINAL, with `{prompt}` substituted (PRJ-121 intent 03, L16; 03-Q16).
    *
    * `gov autorun` runs an agent headless: it takes the prompt, works, prints, and EXITS with a code gov reads. The
@@ -385,6 +397,9 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     // listing command and a run needs a signed-in account, so nothing was SEEN loading. It reads the index in
     // AGENTS.md until a run confirms the location.
     resume: { argv: ["chat", "--resume", "{taskId}"], pickerArgv: ["chat", "--resume"], taskIdPattern: /Task ID:\s+([0-9a-f]{32})/ },
+    // `-p` needs BOB_API_KEY; without one, `bob <prompt>` (bob 2.1.0 --help: "prompt  Prompt to start an interactive
+    // session") — F196, ruled 2026-12-02. Seen on a fresh Ubuntu container, 2026-12-02.
+    oneShotNeedsCredential: true, interactivePromptArgv: ["{prompt}"],
     credentialEnv: "BOB_API_KEY", signsInItself: true, signupUrl: "https://bob.ibm.com", vendor: "IBM",
     // SEEN on a container walk, 2026-10-08 (F24): "Error: Your Free trial has expired. You have reached the end of
     // your free trial period. Upgrade your plan to continue." gov called it a first-run step and offered Bob again.

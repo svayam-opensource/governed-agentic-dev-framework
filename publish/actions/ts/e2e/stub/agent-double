@@ -50,7 +50,9 @@ fi
 # prompt fails the way Bob fails; a run with NO arguments is the interactive one, so it creates
 # the file and succeeds — the double's stand-in for a person reading and pressing `y`.
 if [ -n "${AGENT_DOUBLE_LICENCE:-}" ] && [ ! -f "$AGENT_DOUBLE_LICENCE" ]; then
-  if [ "$#" -gt 0 ]; then
+  # ONLY THE ONE-SHOT `-p` REFUSES (F196, 2026-12-02): bob 2.1.0's interactive mode, with or without a first
+  # message, shows the licence screen itself — so a positional prompt is an interactive run, and accepts.
+  if [ "${1:-}" = "-p" ]; then
     echo "Error: A license agreement is required. Please accept the license terms before proceeding." >&2
     echo "Launch $me in interactive mode to accept it." >&2
     exit 3
@@ -69,7 +71,8 @@ fi
 # container. So a key is the sole route there, and gov held both facts — the catalog names the
 # variable, the environment says it is unset — while printing only "still will not take the
 # protocol". Armed with AGENT_DOUBLE_NEEDS_KEY=<VAR>.
-if [ -n "${AGENT_DOUBLE_NEEDS_KEY:-}" ] && [ -z "${!AGENT_DOUBLE_NEEDS_KEY:-}" ] && [ "$#" -gt 0 ]; then
+# Only `-p` needs it (seen, bob 2.1.0, 2026-12-02): the interactive mode signs in through the browser instead.
+if [ -n "${AGENT_DOUBLE_NEEDS_KEY:-}" ] && [ -z "${!AGENT_DOUBLE_NEEDS_KEY:-}" ] && [ "${1:-}" = "-p" ]; then
   echo "Error: ${me} API key is required. Set ${AGENT_DOUBLE_NEEDS_KEY} environment variable." >&2
   exit 4
 fi
