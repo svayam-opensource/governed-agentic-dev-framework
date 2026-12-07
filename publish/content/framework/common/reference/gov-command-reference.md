@@ -37,6 +37,7 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 - [gov app](#gov-app) — create the org's GitHub App that lets code repos' checks read the governance rules, check it, and rotate its key
 - [gov evidence](#gov-evidence) — verify the org's signed evidence ledger (free, offline — for auditors too), turn the ledger on for the org, or generate an auditor report (subscription)
 - [gov licence](#gov-licence) — sign in with your gov personal key, see your organization's plan, and install the paid evidence module
+- [gov npm](#gov-npm) — install a Svayam package your licence entitles (gov-cicd, gov-infra) with your gov personal key
 - [gov rules](#gov-rules) — propose rules from your policy prose, render the rule stores into what agents read, and report on them
 - [gov project](#gov-project) — create a project — its board and anchor issue together, assigned to you
 - [gov signal](#gov-signal) — tell another project something — ask, depends, notice; hand items over or merge; list and acknowledge
@@ -766,7 +767,48 @@ gov licence install
 | `1` | login: no key, not a gov personal key, or no keychain (use GOV_LICENCE_KEY). status: not installed, refused or absent — the lines say why. install: no key, the service refused, or npm failed |
 | `2` | usage |
 
-**See also.** [gov evidence](#gov-evidence) · [gov check](#gov-check)
+**See also.** [gov evidence](#gov-evidence) · [gov check](#gov-check) · [gov npm](#gov-npm)
+
+### gov npm
+
+install a Svayam package your licence entitles (gov-cicd, gov-infra) with your gov personal key
+
+```text
+gov npm install <@svayam/package>[@version-range] [--global]
+```
+
+**Where.** anywhere — your own machine or an AI agent's; the key comes from `gov licence login` or GOV_LICENCE_KEY
+
+**Arguments**
+
+| argument | what it is |
+| --- | --- |
+| `install <@svayam/package>` | exchange your personal key at the licence service for a registry token that lasts about 15 minutes and reaches only the packages your licence entitles (Enterprise: @svayam/gov-cicd for deploy, @svayam/gov-infra for infra), then run `npm install` with it. The token reaches npm only through that run's environment; nothing that holds it outlives the run, so no ~/.npmrc line is left to expire. For @svayam/gov-check use `gov licence install` |
+
+**Flags**
+
+| flag | what it does |
+| --- | --- |
+| `--global` | install globally (npm install --global), e.g. to put `gov-cicd` on your PATH |
+
+**Examples**
+
+```bash
+gov npm install @svayam/gov-cicd --global
+gov npm install @svayam/gov-cicd@1.10.1
+```
+
+**Changes.** sends your personal key to gov.svayamtech.com for a short-lived registry token — the only data that leaves your machine besides npm's own requests — writes a private npm config for the one run (your own ~/.npmrc minus its npm.svayamtech.com lines, plus a line naming the token's environment variable, never the token) and removes it when npm exits. Your ~/.npmrc is not changed
+
+**Exit codes**
+
+| code | means |
+| --- | --- |
+| `0` | installed |
+| `1` | no personal key, the licence service refused, or npm failed (a 401/403 usually means the package is not among your licence's entitlements) |
+| `2` | usage: not `install`, not an @svayam package, or @svayam/gov-check (use `gov licence install`) |
+
+**See also.** [gov licence](#gov-licence)
 
 ### gov rules
 
