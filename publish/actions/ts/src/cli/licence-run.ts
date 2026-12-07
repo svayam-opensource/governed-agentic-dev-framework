@@ -99,7 +99,7 @@ export function licenceModuleLoader(o: {
  * The repo's org for `gov licence install`: CI's environment, else the gov repo found from here (org-config.yaml
  * `github_org`), else none — gov-licence then serves an account with one organisation as before.
  */
-function licenceOrgId(env: Readonly<Record<string, string | undefined>>): () => Promise<number | null> {
+export function licenceOrgId(env: Readonly<Record<string, string | undefined>>): () => Promise<number | null> {
   let githubOrg = "";
   try {
     const at = prjResolveGov(createNodeEnv());

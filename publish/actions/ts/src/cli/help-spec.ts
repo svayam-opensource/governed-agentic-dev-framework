@@ -475,7 +475,27 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
       { code: 1, means: "login: no key, not a gov personal key, or no keychain (use GOV_LICENCE_KEY). status: not installed, refused or absent — the lines say why. install: no key, the service refused, or npm failed" },
       { code: 2, means: "usage" },
     ],
-    seeAlso: ["evidence", "check"],
+    seeAlso: ["evidence", "check", "npm"],
+  },
+  {
+    name: "npm", audience: "you",
+    summary: "install a Svayam package your licence entitles (gov-cicd, gov-infra) with your gov personal key",
+    usage: "install <@svayam/package>[@version-range] [--global]",
+    where: "anywhere — your own machine or an AI agent's; the key comes from `gov licence login` or GOV_LICENCE_KEY",
+    args: [
+      { name: "install <@svayam/package>", what: "exchange your personal key at the licence service for a registry token that lasts about 15 minutes and reaches only the packages your licence entitles (Enterprise: @svayam/gov-cicd for deploy, @svayam/gov-infra for infra), then run `npm install` with it. The token reaches npm only through that run's environment; nothing that holds it outlives the run, so no ~/.npmrc line is left to expire. For @svayam/gov-check use `gov licence install`" },
+    ],
+    flags: [
+      { name: "--global", what: "install globally (npm install --global), e.g. to put `gov-cicd` on your PATH" },
+    ],
+    examples: ["gov npm install @svayam/gov-cicd --global", "gov npm install @svayam/gov-cicd@1.10.1"],
+    changes: "sends your personal key to gov.svayamtech.com for a short-lived registry token — the only data that leaves your machine besides npm's own requests — writes a private npm config for the one run (your own ~/.npmrc minus its npm.svayamtech.com lines, plus a line naming the token's environment variable, never the token) and removes it when npm exits. Your ~/.npmrc is not changed",
+    exit: [
+      { code: 0, means: "installed" },
+      { code: 1, means: "no personal key, the licence service refused, or npm failed (a 401/403 usually means the package is not among your licence's entitlements)" },
+      { code: 2, means: "usage: not `install`, not an @svayam package, or @svayam/gov-check (use `gov licence install`)" },
+    ],
+    seeAlso: ["licence"],
   },
   {
     name: "rules", audience: "you",
