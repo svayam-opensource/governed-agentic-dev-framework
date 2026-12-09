@@ -517,7 +517,10 @@ export function harnessFileFor(agentId: string): string | null {
   switch (agentId) {
     case "claude-code": return "CLAUDE.md";
     case "openai-codex": case "ibm-bob": return "AGENTS.md";
-    case "cursor": return ".cursor/rules/agent.mdc";
+    // Cursor's editor is launched as `cursor-gui` but reads the same project rules as its CLI. Mapped here, once:
+    // only one caller (ide-verb) translated it, so `gov work` told the person Cursor (GUI) was ungoverned, offered a
+    // paste, and skipped verifyAgentContext — while .cursor/rules/agent.mdc sat in the project (PRJ-121 F224).
+    case "cursor": case "cursor-gui": return ".cursor/rules/agent.mdc";
     case "cline": return ".clinerules/agent.md";
     // `.continue/rules/` is a DIRECTORY the CLI scans for markdown rule files, not a file —
     // verified in @continuedev/cli, which builds `rulesDirs = [path.join(cwd, ".continue",

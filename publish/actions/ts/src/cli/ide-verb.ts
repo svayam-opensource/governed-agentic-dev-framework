@@ -315,7 +315,7 @@ export async function ideOpen(
     source = choice.source;
   }
   if (agentId && agentId !== "shell") {
-    const gate = harnessFileFor(agentId === "cursor-gui" ? "cursor" : agentId);
+    const gate = harnessFileFor(agentId);
     if (gate && extras.verifyHarness) {
       const v = extras.verifyHarness(o.projectDir, gate);
       if (!v.ok) {
