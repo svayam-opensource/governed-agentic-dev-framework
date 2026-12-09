@@ -349,6 +349,10 @@ describe("gov-work — harness PATHS agree with the manifest, not just ids", () 
     }
   });
 
+  it("Cursor's editor (cursor-gui) reads the same rules file as its CLI (PRJ-121 F224)", () => {
+    expect(harnessFileFor("cursor-gui")).to.equal(harnessFileFor("cursor")).and.to.equal(".cursor/rules/agent.mdc");
+  });
+
   it("the project-root mirror list covers every rendered harness path", () => {
     const mirrored = new Set<string>(ROOT_HARNESS_FILES);
     for (const [id, rel] of manifestPaths()) {
