@@ -77,9 +77,9 @@ GOV_INSTALL_URL="${GOV_INSTALL_URL:-https://raw.githubusercontent.com/svayam-ope
 # TERM=dumb is the terminal saying what NO_COLOR says on the person's behalf (#204). Both are
 # obeyed; neither is a preference to override.
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
-  B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; YEL=$'\033[33m'; RED=$'\033[31m'; CYA=$'\033[36m'; RST=$'\033[0m'
+  B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; YEL=$'\033[33m'; RED=$'\033[31m'; CYA=$'\033[36m'; BLU=$'\033[34m'; RST=$'\033[0m'
 else
-  B=""; DIM=""; GRN=""; YEL=""; RED=""; CYA=""; RST=""
+  B=""; DIM=""; GRN=""; YEL=""; RED=""; CYA=""; BLU=""; RST=""
 fi
 # Display a path with $HOME shortened to ~. Written as a function because
 # "${p/#$HOME/\~}" keeps the backslash in bash and prints a literal \~.
@@ -97,6 +97,11 @@ ok()   { printf '  %s✓%s %s\n' "$GRN" "$RST" "$*"; }
 skip() { printf '  %s·%s %s %s(already present)%s\n' "$DIM" "$RST" "$*" "$DIM" "$RST"; }
 warn() { printf '  %s!%s %s\n' "$YEL" "$RST" "$*"; }
 die()  { printf '\n%serror:%s %s\n' "$RED" "$RST" "$*" >&2; exit 1; }
+# YOU DO THIS NOW (PRJ-121 F233, Policy Owner ruling 2026-12-10). A line that asks the person to act — answer, run,
+# open — is blue with a blue ▶, so it stands apart from gov's own progress (cyan →). Commands inside it are bold:
+# write them with cmd, which returns to blue afterwards. No colour without a terminal or with NO_COLOR (above).
+act()  { printf '  %s▶ %s%s\n' "$BLU" "$*" "$RST"; }
+cmd()  { printf '%s%s%s%s' "$B" "$1" "$RST" "$BLU"; }
 
 # SHA-256 OF A FILE, on whatever this machine happens to have.
 #
@@ -170,7 +175,7 @@ confirm() {
     say "  ${DIM}(no terminal to ask on — continuing)${RST}"
     return 0
   fi
-  printf '  %s [Y/n] : ' "$q" > /dev/tty
+  printf '  %s▶ %s [Y/n] : %s' "$BLU" "$q" "$RST" > /dev/tty
   read -r ans < /dev/tty || ans=""
   case "$ans" in [nN]|[nN][oO]) return 1 ;; *) return 0 ;; esac
 }
@@ -647,19 +652,20 @@ fi
 finish() {
   say ""
   if [ "$IMMEDIATELY_USABLE" = "1" ]; then
-    say "${GRN}${B}gov is ready in this shell.${RST} Try: ${B}gov${RST}"
+    say "${GRN}${B}gov is ready in this shell.${RST}"
+    act "Try: $(cmd gov)"
     say ""
     return
   fi
   if [ -n "$PROFILE_TOUCHED" ]; then
     say "${YEL}${B}One last thing.${RST} This shell was started before gov was installed,"
-    say "so it does not know about it yet. Run:"
+    say "so it does not know about it yet."
     say ""
-    say "    ${B}source $(tilde "$PROFILE_TOUCHED")${RST}"
+    act "Run: $(cmd "source $(tilde "$PROFILE_TOUCHED")")"
     say ""
-    say "…or just open a new terminal. Then ${B}gov${RST} will work."
+    act "…or just open a new terminal. Then $(cmd gov) will work."
   else
-    say "Run ${B}gov${RST} on its own to open the menu — start there if you are new."
+    act "Run $(cmd gov) on its own to open the menu — start there if you are new."
   fi
   say ""
 }
@@ -710,12 +716,12 @@ elif have_tty; then
   say "${DIM}gov will ask whether you are adopting the framework or joining an existing setup.${RST}"
   say "${DIM}There is an option for 'I am not sure' — it only explains, and changes nothing.${RST}"
   say ""
-  printf '  Continue now? [Y/n] '
+  printf '  %s▶ Continue now? [Y/n] %s' "$BLU" "$RST"
   read -r go < /dev/tty || go=""
   case "$go" in
     [nN]|[nN][oO])
       say ""
-      say "Stopped here. When you are ready, run: ${B}gov${RST}"
+      act "Stopped here. When you are ready, run: $(cmd gov)"
       ;;
     *)
       say ""
@@ -728,7 +734,7 @@ else
   step "gov doctor"
   gov doctor || true
   say ""
-  say "No terminal here, so nothing was changed. To finish setting this machine up:"
-  say "  ${B}gov doctor --fix${RST}"
+  say "No terminal here, so nothing was changed."
+  act "To finish setting this machine up, run: $(cmd "gov doctor --fix")"
   finish
 fi

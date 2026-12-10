@@ -12,6 +12,7 @@
  * flows + command runs to injected handlers. (Enterprise catalog/deploy is a
  * SEPARATE CLI, `gov-cicd` — this menu has no knowledge of it.)
  */
+import { askLine } from "./format.js";
 import { askFns, type AskFns } from "./ask.js";
 import * as readline from "node:readline";
 
@@ -254,7 +255,7 @@ function pickFrom<T>(items: readonly T[], input: string, name: (t: T) => string)
  */
 export async function runMenu(ctx: MenuContext, h: MenuHandlers): Promise<number> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  const ask = (q: string): Promise<string> => new Promise((res) => rl.question(q, res));
+  const ask = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
   const w = (l: string): void => void process.stderr.write(`${l}\n`);
   const isBack = (x: string): boolean => x === "0" || x === "";
 

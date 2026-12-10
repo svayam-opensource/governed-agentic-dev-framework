@@ -6,6 +6,7 @@
  */
 import { expect } from "chai";
 import { useColor, paint, reporter, wrap } from "../../src/cli/format.js";
+import { actLine, visibleLength } from "../../src/cli/format.js";
 
 const ARROW = "\u2192", TICK = "\u2713", CROSS = "\u2717";
 const CYAN = "\u001b[36m", GREEN = "\u001b[32m", RED = "\u001b[31m", RESET = "\u001b[0m";
@@ -96,5 +97,30 @@ describe("gov-work — wrap", () => {
   it("collapses whitespace rather than emitting empty lines", () => {
     expect(wrap("  a   b  ")).to.deep.equal(["  a b"]);
     expect(wrap("")).to.deep.equal([]);
+  });
+});
+
+/**
+ * YOU DO THIS NOW (PRJ-121 F233, ruled 2026-12-10): lines asking the person to act are blue with a blue ▶, commands
+ * bold — the IBM Bob installer's style — and plain without colour.
+ */
+describe("act-now lines (F233)", () => {
+  it("blue ▶ and blue text, `commands` bold, indentation kept", () => {
+    expect(actLine("  Run `gov work` now", true)).to.equal("  \u001b[34m\u25b6 Run \u001b[1mgov work\u001b[0m\u001b[34m now\u001b[0m");
+  });
+  it("a question's trailing space stays outside the colour, so the answer follows it directly", () => {
+    expect(actLine("  Personal key, or Enter to skip: ", true)).to.equal("  \u001b[34m\u25b6 Personal key, or Enter to skip:\u001b[0m ");
+  });
+  it("the key prompt still leaves room for the paste's bullets on an 80-column terminal (#218)", () => {
+    const q = actLine("  Paste the BOB_API_KEY (hidden), or press Enter to skip: ", true);
+    expect(visibleLength(q)).to.equal("  ▶ Paste the BOB_API_KEY (hidden), or press Enter to skip: ".length);
+    expect(80 - visibleLength(q) - 12, "at least one bullet fits").to.be.greaterThan(0);
+  });
+  it("no colour: the words only — no marks, no codes, backticks kept as typed", () => {
+    expect(actLine("  Choose [1/2] : ", false)).to.equal("  Choose [1/2] : ");
+  });
+  it("the reporter's act line is indented like its other lines", () => {
+    expect(reporter(false).act("Say anything to begin")).to.equal("  Say anything to begin");
+    expect(reporter(true).act("x")).to.equal("  \u001b[34m\u25b6 x\u001b[0m");
   });
 });
