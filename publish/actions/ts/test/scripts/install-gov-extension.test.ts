@@ -28,7 +28,7 @@ const lib = [/^GOV_EXT_ID=.*$/m.exec(sh)![0], ...["vscode_cli", "offer_gov_exten
 interface Run { readonly out: string; readonly log: string }
 
 /** A fake HOME with `code` and `curl` on PATH that append their arguments to a log. */
-function run(opts: { installed?: boolean; yes?: boolean; url?: string; tty?: boolean }): Run {
+function run(opts: { installed?: boolean; yes?: boolean; url?: string; tty?: boolean; body?: string }): Run {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "f197-"));
   const bin = path.join(home, "bin");
   fs.mkdirSync(bin);
@@ -40,7 +40,7 @@ exit 0
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "curl"), `#!/bin/sh
 echo "curl $*" >> "${log}"
-while [ $# -gt 0 ]; do [ "$1" = "-o" ] && { echo vsix > "$2"; }; shift; done
+while [ $# -gt 0 ]; do [ "$1" = "-o" ] && { printf '%s' '${opts.body ?? "PKvsix"}' > "$2"; }; shift; done
 exit 0
 `, { mode: 0o755 });
   const helpers = `say() { printf '%s\\n' "$*"; }; info() { printf 'INFO %s\\n' "$*"; }; ok() { printf 'OK %s\\n' "$*"; }
@@ -68,6 +68,13 @@ have_tty() { ${opts.tty ? "return 0" : "return 1"}; }`;
     expect(r.log).to.match(/curl -fsSL https:\/\/gov-dev\.svayamtech\.com\/governed\.vsix -o /);
     expect(r.log).to.match(/code --install-extension .*governed\.vsix/);
     expect(r.out).to.include("OK gov extension added to VS Code");
+  });
+
+  it("the site answers 200 with a page, not a vsix: nothing handed to VS Code (F235)", () => {
+    const r = run({ yes: true, body: "<!doctype html><html></html>" });
+    expect(r.log).to.match(/curl -fsSL/);
+    expect(r.log).to.not.match(/--install-extension/);
+    expect(r.out).to.include("did not return the gov extension");
   });
 
   it("already in VS Code: left alone", () => {

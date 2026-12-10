@@ -634,6 +634,12 @@ offer_gov_extension() {
     info "The gov extension is not on this install site yet — nothing was added."
     rm -rf "$tmp"; return 0
   fi
+  # A vsix is a zip, so it starts "PK". A 200 is not proof: a site that routed this path elsewhere answered with an
+  # HTML page, and VS Code was handed that (PRJ-121 F235).
+  if [ "$(head -c 2 "$tmp/governed.vsix" 2>/dev/null)" != "PK" ]; then
+    info "The install site did not return the gov extension — nothing was added."
+    rm -rf "$tmp"; return 0
+  fi
   if "$code_cli" --install-extension "$tmp/governed.vsix" >/dev/null 2>&1; then
     ok "gov extension added to VS Code"
   else
