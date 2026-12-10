@@ -108,6 +108,9 @@ describe("act-now lines (F233)", () => {
   it("blue ▶ and blue text, `commands` bold, indentation kept", () => {
     expect(actLine("  Run `gov work` now", true)).to.equal("  \u001b[34m\u25b6 Run \u001b[1mgov work\u001b[0m\u001b[34m now\u001b[0m");
   });
+  it("a question's trailing space stays outside the colour, so the answer follows it directly", () => {
+    expect(actLine("  Personal key, or Enter to skip: ", true)).to.equal("  \u001b[34m\u25b6 Personal key, or Enter to skip:\u001b[0m ");
+  });
   it("no colour: the words only — no marks, no codes, backticks kept as typed", () => {
     expect(actLine("  Choose [1/2] : ", false)).to.equal("  Choose [1/2] : ");
   });

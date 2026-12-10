@@ -87,12 +87,15 @@ export interface Reporter {
  * in backticks is shown bold, without the backticks. Leading spaces stay where they are, so indentation holds.
  */
 export function actLine(text: string, on: boolean): string {
+  if (!on) return text;
   const lead = /^\s*/.exec(text)![0];
-  const body = text.slice(lead.length);
-  if (!on) return `${lead}${body}`;
+  // TRAILING SPACES STAY OUTSIDE THE COLOUR: a question ends "…: " and the answer (or a secret's • bullets) follows
+  // that space directly — the journey reads "skip: •" off the screen, and a reset code between them broke it.
+  const trail = /\s*$/.exec(text.slice(lead.length))![0];
+  const body = text.slice(lead.length, text.length - trail.length);
   const blue = CODES.blue;
   const withCmds = body.replace(/`([^`]+)`/g, (_m, c: string) => `${CODES.bold}${c}${CODES.reset}${blue}`);
-  return `${lead}${blue}\u25b6 ${withCmds}${CODES.reset}`;
+  return `${lead}${blue}\u25b6 ${withCmds}${CODES.reset}${trail}`;
 }
 
 /** A question as asked on the terminal (stderr): `actLine` with colour decided for stderr, the stream questions use. */
