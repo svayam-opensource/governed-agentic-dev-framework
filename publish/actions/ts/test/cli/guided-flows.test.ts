@@ -1300,10 +1300,26 @@ describe("gov-work — the agent picker lists every approved agent (2026-10-08)"
     expect(launched.map(([a]) => a)).to.deep.equal(["claude-code"]);
   });
 
+  it("F234: the VS Code link carries the whole protocol, URL-encoded, and an extension without a link still pastes", () => {
+    const prompt = "Run the session-start protocol: read CLAUDE.md & post the manifest?\nThen stop.";
+    const spec = agentLaunchSpec("claude-code@vscode", "/p", prompt, { HOME: "/Users/x" }, undefined, () => false, "linux");
+    const url = new URL(spec!.openUrl!.url);
+    expect(url.protocol + "//" + url.host + url.pathname).to.equal("vscode://anthropic.claude-code/open");
+    expect(url.searchParams.get("prompt")).to.equal(prompt);
+    expect([...url.searchParams.keys()]).to.deep.equal(["prompt"]);
+    const noLink = AGENT_CATALOG.map((a) => a.id !== "claude-code" ? a : { ...a, variants: a.variants?.map((v) => v.kind === "extension" ? { ...v, openPromptUrl: undefined } : v) });
+    const pasted = agentLaunchSpec("claude-code@vscode", "/p", prompt, { HOME: "/Users/x" }, noLink, () => false, "linux");
+    expect(pasted?.openUrl).to.equal(undefined);
+    expect(pasted?.promptToPaste).to.equal(prompt);
+  });
+
   it("F232: a VS Code way launches VS Code on the project, makes sure of the extension, and is governed like the CLI", () => {
     const app = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
     const spec = agentLaunchSpec("claude-code@vscode", "/p", "GO", { HOME: "/Users/x" }, undefined, (q) => q === app, "darwin");
     expect(spec).to.deep.include({ cmd: app, args: ["/p"], detached: true, ensureExtension: { cli: app, id: "anthropic.claude-code" } });
+    // F234: then the agent's own panel opens with the protocol filled in — so there is nothing to paste.
+    expect(spec?.openUrl).to.deep.equal({ cli: app, url: "vscode://anthropic.claude-code/open?prompt=GO" });
+    expect(spec?.promptToPaste).to.equal(undefined);
     expect(agentLaunchSpec("ibm-bob@editor", "/p", "GO")).to.deep.include({ cmd: "bob-ide", args: ["/p"], detached: true });
     expect(harnessFileFor("claude-code@vscode")).to.equal("CLAUDE.md");
     expect(unauthorizedAgentLines("claude-code@vscode", [{ id: "claude-code" }])).to.equal(null);

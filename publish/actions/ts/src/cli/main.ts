@@ -1977,14 +1977,30 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
       closeLog();                              // spawnSync blocks until the agent exits; flush first
       // THE AGENT'S EXTENSION IS NEVER ADDED HERE (Policy Owner, 2026-12-10: ask first). The picker asks and adds it;
       // a launch that skipped the picker (--agent=, work.agent.ask never) only SAYS it is missing.
-      if (s.ensureExtension && !vscodeHasExt(s.ensureExtension.cli, s.ensureExtension.id)) {
-        process.stderr.write(`  ${s.ensureExtension.id} is not in VS Code, so the agent will not be there. Add it from VS Code's Extensions view.\n`);
+      const extMissing = Boolean(s.ensureExtension && !vscodeHasExt(s.ensureExtension.cli, s.ensureExtension.id));
+      if (extMissing) {
+        process.stderr.write(`  ${s.ensureExtension!.id} is not in VS Code, so the agent will not be there. Add it from VS Code's Extensions view.\n`);
       }
       if (s.detached) {
         // A desktop agent (`code`, `cursor`) is a .cmd shim on Windows — resolved like every other spawn (#223).
-        let dp: SpawnPlan;
-        try { dp = planSpawn(s.cmd, s.args); } catch (e) { process.stderr.write(`  ${(e as Error).message}\n`); return 1; }
-        spawn(dp.file, [...dp.args], { cwd, stdio: "ignore", detached: true, ...(dp.verbatim ? { windowsVerbatimArguments: true } : {}) }).unref();
+        const detach = (cmd: string, args: readonly string[]): boolean => {
+          let dp: SpawnPlan;
+          try { dp = planSpawn(cmd, args); } catch (e) { process.stderr.write(`  ${(e as Error).message}\n`); return false; }
+          spawn(dp.file, [...dp.args], { cwd, stdio: "ignore", detached: true, ...(dp.verbatim ? { windowsVerbatimArguments: true } : {}) }).unref();
+          return true;
+        };
+        if (!detach(s.cmd, s.args)) return 1;
+        // THE AGENT'S PANEL, WITH THE PROTOCOL FILLED IN (PRJ-121 F234, Policy Owner 2026-12-10). VS Code opened on its
+        // own default chat and the protocol waited for a first message nobody had been told to type. The link is
+        // handled by the window that has focus, so it goes once the project's window has had time to open.
+        if (s.openUrl && !extMissing) {
+          await new Promise((r) => setTimeout(r, 3000));
+          if (detach(s.openUrl.cli, ["--open-url", s.openUrl.url])) {
+            const r3 = reporter(stdoutColor());
+            process.stderr.write(`\n${r3.step(`${AGENT_CATALOG.find((a) => a.id === agent.slice(0, agent.indexOf("@")))?.tool ?? agent} opens in VS Code with the session-start prompt filled in.`)}\n`);
+            process.stderr.write(`${r3.act("Press Enter in its panel to send it — the protocol runs first.")}\n`);
+          }
+        }
         return 0;
       }
 
