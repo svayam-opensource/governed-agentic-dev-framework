@@ -39,7 +39,7 @@ import { vscodeCli } from "./agent-ways.js";
 /** Is `id` among VS Code's extensions? Read with VS Code's own command; unreadable → no. */
 const vscodeHasExt = (cli: string, id: string): boolean =>
   (tryRunProcess(cli, ["--list-extensions"]) ?? "").split(/\r?\n/).some((l) => l.trim().toLowerCase() === id.toLowerCase());
-import { runWorkFlow, myProjects, agentLaunchSpec, projectFromPath, kickoffPrompt, HEADLESS_EXEC, type AgentKind } from "./work-flow.js";
+import { runWorkFlow, myProjects, agentLaunchSpec, helpTextOf, projectFromPath, kickoffPrompt, HEADLESS_EXEC, type AgentKind } from "./work-flow.js";
 import { autorunCommand } from "../autorun/command.js";
 import { recordStamp } from "../autorun/record.js";
 import { verifyAgentContext } from "../lifecycle/root-protocol.js";
@@ -145,6 +145,7 @@ import { parseArgv, flagStr, flagBool } from "./args.js";
 import { route, routeOrg, type CliContext, type CommandResult } from "./dispatch.js";
 import { orgAdd, orgUse } from "../resolve/org.js";
 import { PACKAGE_NAME } from "../package-identity.js";
+import { copyToClipboard } from "./clipboard.js";
 
 /** Run a command, swallowing failures (returns undefined). */
 /** Every `git`/`gh` probe in this file. Goes through the logged runner (run-process.ts), so a slow or
@@ -1879,7 +1880,7 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
       // A LATER SESSION GETS THE KEY TOO. It used to start without it whenever the person had not exported it
       // themselves — so a key pasted once was gone the moment gov exited (walk, 2026-09-21).
       if (credEnv) loadStoredKey(agent, AGENT_CATALOG.find((a) => a.id === agent)?.tool ?? agent, credEnv, config.agentWorkRoot, me ?? "", process.stderr);
-      const s = agentLaunchSpec(agent, cwd, inject);
+      const s = agentLaunchSpec(agent, cwd, inject, process.env, AGENT_CATALOG, fsSync.existsSync, process.platform, helpTextOf);
       // NO SILENT SHELL (#199). An agent gov cannot start is said out loud, with the directory, so
       // the person can start it themselves. Substituting a shell here is what let five approved
       // agents report a successful start and open a bare prompt instead.
@@ -1933,7 +1934,17 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         // that has no such file, not the primary route.
         const harness = harnessFileFor(agent);
         process.stderr.write("\n");
-        if (harness) {
+        if (s.clipboardPrompt) {
+          // F236 (ruled 2026-12-10): this release cannot take the first message, so it opens with nothing to send.
+          const cp = s.clipboardPrompt;
+          process.stderr.write(`${r1.step(`This version of ${cp.tool} cannot take gov's first message, so it opens empty.`)}\n`);
+          if (copyToClipboard(s.promptToPaste)) {
+            process.stderr.write(`${r1.act(`The session-start protocol is on your clipboard. Paste it into ${cp.tool} and press Enter.`)}\n`);
+          } else {
+            process.stderr.write(`${r1.act(`Paste this into ${cp.tool} as your first message and press Enter:`)}\n\n${s.promptToPaste}\n\n`);
+          }
+          if (cp.updateHint) process.stderr.write(`${r1.step(`Updating ${cp.tool} removes this step: ${cp.updateHint}`)}\n`);
+        } else if (harness) {
           process.stderr.write(`${r1.step(`${agent} reads ${harness} in this project, and it carries the session-start protocol.`)}\n`);
           process.stderr.write(`${r1.act("Say anything to begin — the protocol runs before it answers you.")}\n`);
           if (saved) process.stderr.write(`${r1.act(`If it does not, paste ${saved} as your first message.`)}\n`);

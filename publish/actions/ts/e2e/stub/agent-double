@@ -12,6 +12,9 @@
 set -uo pipefail
 me="$(basename "$0")"
 [ "${1:-}" = "--version" ] && { echo "$me 9.9.9 (gov e2e double)"; exit 0; }
+# A HELP SCREEN, not a session (PRJ-121 F236): gov reads `bob --help` to see whether this release takes a first
+# message as an argument. The double answers as bob 2.1.0 does; it is not a launch, so it is not logged.
+[ "${1:-}" = "--help" ] && { printf 'Usage: %s [options] [command] [prompt]\n\nArguments:\n  prompt                     Prompt to start an interactive session\n' "$me"; exit 0; }
 : "${AGENT_DOUBLE_LOG:=/dev/null}"
 {
   printf 'cmd=%s\n' "$me"

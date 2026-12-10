@@ -35,7 +35,7 @@ import {
   type PickerRow, type PickerSettings,
 } from "./project-picker.js";
 import { inForce, type RuleRow } from "../rules/model/rule-row.js";
-import { runCaptureAsync, type CapturedRun } from "../run-process.js";
+import { runCapture, runCaptureAsync, type CapturedRun } from "../run-process.js";
 import { lastUsedLabel, orderLocal, scanLocalProjects, type LocalProject } from "../lifecycle/local-projects.js";
 
 /**
@@ -490,6 +490,18 @@ export interface LaunchSpec {
    * When present the prompt travels this way, so `promptToPaste` is absent.
    */
   readonly openUrl?: { readonly cli: string; readonly url: string };
+  /**
+   * F236: this release of the agent cannot take the first message, so the caller puts `promptToPaste` on the
+   * clipboard and says how to skip the step next time (`updateHint`).
+   */
+  readonly clipboardPrompt?: { readonly tool: string; readonly updateHint?: string };
+}
+
+/** `<cmd> <argv>`'s output (stdout + stderr), or null when it cannot run. Short: a help screen, not a session. */
+export function helpTextOf(cmd: string, argv: readonly string[]): string | null {
+  const r = runCapture(cmd, argv, { timeoutMs: 5000, pgm: "gov-work:cli:work-flow", fn: "helpTextOf" });
+  if (r.notFound || r.timedOut || r.error) return null;
+  return `${r.stdout}${r.stderr}`;
 }
 
 /**
@@ -535,6 +547,9 @@ export function agentLaunchSpec(
   catalog: readonly AgentCandidate[] = AGENT_CATALOG,
   exists: (p: string) => boolean = fs.existsSync,
   platform: NodeJS.Platform = process.platform,
+  // The launch passes `helpTextOf`; the default reads nothing, so this function stays pure and a test never depends
+  // on which agent release the machine running it happens to have.
+  helpOf: (cmd: string, argv: readonly string[]) => string | null = () => null,
 ): LaunchSpec | null {
   if (agent === "shell") return { cmd: env.SHELL || fallbackShell(exists, platform, env), args: [], detached: false, promptText: inject };
   // The Cursor EDITOR opened on the project dir. Not a catalog entry of its own: the policy approves
@@ -583,6 +598,15 @@ export function agentLaunchSpec(
   // A ONE-SHOT MODE THAT TAKES ONLY A KEY (F196, ruled 2026-12-02): with no key in the environment, start the
   // interactive session instead, where the agent's own browser sign-in works. The caller loads a stored key first.
   if (c.oneShotNeedsCredential && c.interactivePromptArgv && c.credentialEnv && !env[c.credentialEnv]) {
+    // F236: an older release has no prompt argument. A help screen we cannot read is NOT taken as "older" — the
+    // launch then fails loudly in the agent's own words, rather than gov guessing from silence.
+    const probe = c.interactivePromptProbe;
+    const help = probe ? helpOf(c.cmd, probe.helpArgv) : null;
+    if (probe && help !== null && !probe.accepts.test(help)) {
+      const updateHint = c.install?.script ? `curl -fsSL ${c.install.script} | bash` : c.install?.url;
+      return { cmd: c.cmd, args: [...probe.fallbackArgv], detached: false, promptToPaste: inject, promptText: inject,
+        clipboardPrompt: { tool: c.tool, ...(updateHint ? { updateHint } : {}) } };
+    }
     return { cmd: c.cmd, args: c.interactivePromptArgv.map((a) => a.replaceAll("{prompt}", inject)), detached: false, promptArgvUsed: true, promptText: inject };
   }
   return c.promptArgv
