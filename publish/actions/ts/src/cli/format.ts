@@ -98,6 +98,11 @@ export function actLine(text: string, on: boolean): string {
   return `${lead}${blue}\u25b6 ${withCmds}${CODES.reset}${trail}`;
 }
 
+/** Columns a string takes on a terminal: its length without colour codes (`ESC[…m`). */
+export function visibleLength(text: string): number {
+  return text.split("\u001b").map((part, i) => (i === 0 ? part : part.replace(/^\[[0-9;]*m/, ""))).join("").length;
+}
+
 /** A question as asked on the terminal (stderr): `actLine` with colour decided for stderr, the stream questions use. */
 export function askLine(question: string): string {
   return actLine(question, useColor({ isTty: process.stderr.isTTY === true, env: process.env }));

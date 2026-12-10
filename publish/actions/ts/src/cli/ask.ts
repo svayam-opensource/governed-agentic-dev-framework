@@ -18,7 +18,7 @@
  * The rule that removes the class: whoever owns the terminal does the asking, and everything
  * that needs to ask BORROWS that owner. Never open a second reader, however carefully.
  */
-import { askLine } from "./format.js";
+import { askLine, visibleLength } from "./format.js";
 import * as readline from "node:readline";
 import { log } from "../log.js";
 
@@ -82,7 +82,11 @@ export function askFns(rl: readline.Interface, prompt: (q: string) => Promise<st
           const columns = out.columns && out.columns > 20 ? out.columns : 80;
           // Leave room for the question, the count, and a cursor that is not at the last column
           // (some terminals wrap on the final cell rather than after it).
-          const room = Math.max(0, columns - question.length - 14);
+          // VISIBLE width: the question carries colour codes (F233), which take bytes but no columns. Measuring them left
+          // an 80-column terminal no room for a single bullet, and the paste looked like it never arrived (#218 again).
+          // The reserve is the count (" 9999 chars", 11) and one cell for the cursor: 12. It was 14, and with the ▶ the
+          // key prompt left an 80-column terminal no room at all.
+          const room = Math.max(0, columns - visibleLength(question) - 12);
           const shown = Math.min(held, room);
           const tail = held > shown ? ` ${held} chars` : "";
           try {
