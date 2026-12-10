@@ -315,6 +315,41 @@ if (upSh === null || upPs1 === null) {
   console.warn(`\n  NOTE ${envName}: '${env.ref}' carries no ${upSh === null ? "upgrade.sh" : ""}${upSh === null && upPs1 === null ? " / " : ""}${upPs1 === null ? "upgrade.ps1" : ""} — this site serves none until it does.\n`);
 }
 
+// ── THE GOV EXTENSION FOR VS CODE (PRJ-121 F197, Policy Owner ruling 2026-12-10) ─────────────────────────────────
+//
+// install.sh OFFERS the gov extension when VS Code is on the machine, and until it is on the Marketplace / Open VSX
+// it comes from here: `governed.vsix`, packed from THIS env's ref — the same commit as the installer beside it, so a
+// site never pairs an installer with an extension it was not tested with. Only the image build packs it (`--vsix`:
+// it runs `npm ci` + `vsce`, which a page check or a unit test must not need). A ref without the extension serves
+// none — install.sh then says "not on this install site yet" and adds nothing; never a failure, as with upgrade.sh.
+if (args.includes("--vsix")) {
+  const VSIX_DIR = "publish/ide/vscode";
+  if (readAtRefIfPresent(env.ref, `${VSIX_DIR}/package.json`) === null) {
+    console.warn(`\n  NOTE ${envName}: '${env.ref}' carries no ${VSIX_DIR} — this site serves no governed.vsix until it does.\n`);
+  } else {
+    const work = join(HERE, ".vsix-build", envName);
+    rmSync(work, { recursive: true, force: true });
+    mkdirSync(work, { recursive: true });
+    // The candidate that HAS the extension, in readAtRef's order (a stale local branch must not win over origin's).
+    const resolved = [env.ref, `origin/${env.ref}`].find((c) => spawnSync("git", ["-C", REPO_ROOT, "cat-file", "-e", `${c}:${VSIX_DIR}/package.json`]).status === 0);
+    const sh = (cmd, a, cwd) => {
+      const r = spawnSync(cmd, a, { cwd, stdio: ["ignore", "inherit", "inherit"] });
+      if (r.status !== 0) die(`governed.vsix for ${envName}: '${cmd} ${a.join(" ")}' failed (exit ${r.status}).`);
+    };
+    // `git archive | tar`: the ref's bytes, as with install.sh — never the working tree.
+    const arc = spawnSync("git", ["-C", REPO_ROOT, "archive", "--format=tar", resolved, VSIX_DIR], { maxBuffer: 256 * 1024 * 1024 });
+    if (arc.status !== 0) die(`governed.vsix for ${envName}: cannot archive ${VSIX_DIR} at '${resolved}'.`);
+    const untar = spawnSync("tar", ["-x", "-C", work], { input: arc.stdout });
+    if (untar.status !== 0) die(`governed.vsix for ${envName}: cannot unpack ${VSIX_DIR}.`);
+    const ext = join(work, VSIX_DIR);
+    sh("npm", ["ci", "--no-audit", "--no-fund", "--loglevel=error"], ext);
+    sh("npm", ["run", "package", "--silent"], ext);
+    writeFileSync(join(out, "governed.vsix"), readFileSync(join(ext, "governed.vsix")));
+    rmSync(work, { recursive: true, force: true });
+    console.log(`  ${envName}: governed.vsix packed from '${resolved}'`);
+  }
+}
+
 // ── VERSIONED PAIRS (#231, Q6) ──────────────────────────────────────────────────────────────────
 //
 // "Install a previous version of the framework" means the script and client that were TESTED

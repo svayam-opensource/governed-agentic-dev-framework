@@ -589,6 +589,59 @@ install_gov() {
   make_reachable "$gov_bin" || true
 }
 
+# ── the gov extension for VS Code (PRJ-121 F197, Policy Owner ruling 2026-12-10) ──────────────
+# Starting or joining a governed project from inside VS Code needs the gov extension (`svayam-gov.governed`).
+# The installer OFFERS it — never installs it unasked: it is the person's editor. Until the extension is on the
+# Marketplace / Open VSX, it comes from this install site (`governed.vsix`, built from the same ref as this
+# script). No VS Code, no terminal to ask on, or a site without the file: nothing is added, and it says so.
+GOV_EXT_ID="svayam-gov.governed"
+vscode_cli() {
+  if command -v code >/dev/null 2>&1; then command -v code; return 0; fi
+  local app
+  for app in "/Applications/Visual Studio Code.app" "$HOME/Applications/Visual Studio Code.app"; do
+    [ -x "$app/Contents/Resources/app/bin/code" ] && { printf '%s\n' "$app/Contents/Resources/app/bin/code"; return 0; }
+  done
+  return 1
+}
+offer_gov_extension() {
+  local code_cli url tmp
+  code_cli="$(vscode_cli)" || return 0
+  if "$code_cli" --list-extensions 2>/dev/null | grep -qix "$GOV_EXT_ID"; then
+    skip "gov extension for VS Code"
+    return 0
+  fi
+  # Only an install site serves the file; the raw GitHub copy of this script has no site beside it.
+  case "$GOV_INSTALL_URL" in
+    https://*/install.sh) case "$GOV_INSTALL_URL" in *raw.githubusercontent.com*) return 0 ;; esac ;;
+    *) return 0 ;;
+  esac
+  url="${GOV_INSTALL_URL%/install.sh}/governed.vsix"
+  if [ "${GOV_YES:-}" != "1" ]; then
+    if ! have_tty; then
+      info "VS Code is here. To start projects from it, add the gov extension: $url"
+      return 0
+    fi
+    say ""
+    say "${DIM}VS Code is on this machine. The gov extension lets you start or join a governed project from it.${RST}"
+    printf '  %s▶ Add the gov extension (%s) to VS Code? [Y/n] : %s' "$BLU" "$GOV_EXT_ID" "$RST" > /dev/tty
+    local ans; read -r ans < /dev/tty || ans=""
+    case "$ans" in
+      [nN]|[nN][oO]) info "Not added. You can add it later from $url"; return 0 ;;
+    esac
+  fi
+  tmp="$(mktemp -d)" || return 0
+  if ! curl -fsSL "$url" -o "$tmp/governed.vsix" 2>/dev/null; then
+    info "The gov extension is not on this install site yet — nothing was added."
+    rm -rf "$tmp"; return 0
+  fi
+  if "$code_cli" --install-extension "$tmp/governed.vsix" >/dev/null 2>&1; then
+    ok "gov extension added to VS Code"
+  else
+    warn "VS Code did not add the gov extension. Add it from: $url"
+  fi
+  rm -rf "$tmp"
+}
+
 # ── run ───────────────────────────────────────────────────────────────────────
 PROFILE_TOUCHED=""
 IMMEDIATELY_USABLE=0
@@ -736,6 +789,7 @@ elif have_tty; then
   say "${DIM}You will be shown each command and asked before anything runs.${RST}"
   say ""
   gov doctor --fix < /dev/tty || true
+  offer_gov_extension || true
 
   # AND KEEP GOING. The environment being ready is not what anyone came for — it is
   # the toll on the way to setting their organization up. Stopping here, with a
