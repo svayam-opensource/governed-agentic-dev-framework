@@ -514,6 +514,9 @@ export function approvedAgents(orgApproved: readonly string[] | null): {
  * them. An agent absent from both is ungoverned, and gov says so rather than implying otherwise.
  */
 export function harnessFileFor(agentId: string): string | null {
+  // ANOTHER WAY TO RUN THE SAME AGENT READS THE SAME FILE (PRJ-121 F232): `claude-code@vscode` is Claude Code's
+  // extension, which reads CLAUDE.md in the folder it opens; `ibm-bob@editor` is the Bob IDE.
+  if (agentId.includes("@")) return harnessFileFor(agentId.slice(0, agentId.indexOf("@")));
   switch (agentId) {
     case "claude-code": return "CLAUDE.md";
     case "openai-codex": case "ibm-bob": return "AGENTS.md";

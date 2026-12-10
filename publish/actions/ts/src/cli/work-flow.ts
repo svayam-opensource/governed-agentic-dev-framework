@@ -21,7 +21,8 @@ import type { GitRead } from "./policy-gate-io.js";
 import { AGENT_CATALOG, CURSOR_GUI, agentStatuses, approvedAgents, offerable, installable, menuLines, nothingInstalledLines, type AgentCandidate } from "./agent-catalog.js";
 import { approvedIdOf, chooseAgent, choiceExplanation, type ChoiceResult } from "./agent-choice.js";
 import { readLastAgent, writeLastAgent } from "./last-agent.js";
-import { pickerDefault, pickerLines, pickerPrompt, pickerRows, resolvePickerAnswer } from "./agent-picker.js";
+import { lastWay, needsWayQuestion, onlyWay, pickerDefault, pickerLines, pickerPrompt, pickerRows, resolvePickerAnswer, resolveWayAnswer, wayDefault, wayLines, wayPrompt, type PickerRow as AgentRow } from "./agent-picker.js";
+import { agentIdOfKind, vscodeCli, wayPhrase, type AgentWay } from "./agent-ways.js";
 import { accountFailureLine } from "./agent-account.js";
 import { structureOnlyLines, TURN_AGENTS_ON } from "./approve-agents-step.js";
 import { defaultAgent } from "../config/approved-agents.js";
@@ -83,6 +84,11 @@ export interface WorkFlowDeps {
   readonly prompt: (q: string) => Promise<string>;
   /** Is this command on PATH? Injected, so the menu is decidable in a test (#195). */
   readonly hasTool?: (cmd: string) => boolean;
+  /**
+   * VS Code's command line on this machine — on PATH or inside the app — or null when VS Code is absent (F232).
+   * Absent from the deps: no VS Code, so no agent offers its "in VS Code" way.
+   */
+  readonly vscodeCli?: () => string | null;
   /** The environment, for reporting a missing key without ever reading its value. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -470,6 +476,8 @@ export interface LaunchSpec {
    * and had nowhere to put it.
    */
   readonly promptText: string;
+  /** A VS Code way (F232): the extension to make sure of, through VS Code's own command, before VS Code opens. */
+  readonly ensureExtension?: { readonly cli: string; readonly id: string };
 }
 
 /**
@@ -528,6 +536,24 @@ export function agentLaunchSpec(
   // opens in another window and leaves the instruction on screen.
   if (agent === "cursor-gui") return { cmd: "cursor", args: [cwd], detached: true, promptToPaste: inject, promptText: inject };
 
+  // ANOTHER WAY TO RUN AN APPROVED AGENT (PRJ-121 F232): its extension in VS Code, or its own editor. Both open the
+  // project folder in a window of their own; the agent there reads the same rules file as its CLI (harnessFileFor).
+  if (agent.includes("@")) {
+    const c = catalog.find((a) => a.id === agent.slice(0, agent.indexOf("@")));
+    if (!c?.cmd) return null;
+    if (agent.endsWith("@vscode")) {
+      const v = c.variants?.find((x) => x.kind === "extension" && (x.hosts ?? []).includes("code") && x.extensionId);
+      if (!v?.extensionId) return null;
+      // The app's own command when it is there (macOS does not put `code` on PATH), else `code` from PATH.
+      const cli = vscodeCli(() => false, exists, platform, env.HOME) ?? "code";
+      return { cmd: cli, args: [cwd], detached: true, promptToPaste: inject, promptText: inject, ensureExtension: { cli, id: v.extensionId } };
+    }
+    if (agent.endsWith("@editor")) {
+      const v = c.variants?.find((x) => x.kind === "editor" && x.cmd);
+      return v?.cmd ? { cmd: v.cmd, args: [cwd], detached: true, promptToPaste: inject, promptText: inject } : null;
+    }
+    return null;
+  }
   const c = catalog.find((a) => a.id === agent);
   if (!c?.cmd || c.launch === "none") return null;
   if (c.launch === "ide") return { cmd: c.cmd, args: [cwd], detached: true, promptToPaste: inject, promptText: inject };
@@ -572,7 +598,7 @@ export const AGENT_FLAG_ALIASES: Readonly<Record<string, AgentKind>> = {
 export function unauthorizedAgentLines(agent: string, authorized: readonly { readonly id: string }[] | null): readonly string[] | null {
   if (agent === "shell") return null;
   const kind = AGENT_FLAG_ALIASES[agent] ?? agent;
-  const id = kind === "cursor-gui" ? "cursor" : kind;
+  const id = kind === "cursor-gui" ? "cursor" : kind.includes("@") ? kind.slice(0, kind.indexOf("@")) : kind;
   const approved = approvedAgents(authorized ? authorized.map((a) => a.id) : null);
   if (approved.ids.includes(id)) return null;
   const list = approved.ids.length ? approved.ids.join(", ") : "none";
@@ -589,6 +615,13 @@ export function unauthorizedAgentLines(agent: string, authorized: readonly { rea
 export function agentKindFromFlag(named: string, catalog: readonly AgentCandidate[] = AGENT_CATALOG): AgentKind | null {
   const alias = AGENT_FLAG_ALIASES[named];
   if (alias) return alias;
+  // A WAY, NAMED (F232): `claude-code@vscode`, `ibm-bob@editor` — when the catalog says the agent runs that way.
+  const m = /^([a-z0-9-]+)@(vscode|editor)$/.exec(named);
+  if (m) {
+    const c = catalog.find((a) => a.id === m[1] && a.cmd);
+    const has = c?.variants?.some((v) => (m[2] === "vscode" ? v.kind === "extension" && (v.hosts ?? []).includes("code") : v.kind === "editor" && Boolean(v.cmd)));
+    return has ? named : null;
+  }
   return catalog.some((a) => a.id === named && a.cmd) ? named : null;
 }
 
@@ -1371,24 +1404,39 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
   const approved = approvedAgents(approvedList ? approvedList.map((a) => a.id) : null);
   const lastUsed = seededNow ? null : readLastAgent(deps.fs, deps.config.agentWorkRoot, deps.me, p.projectId);
   const toolName = (id: string): string => (id === "cursor-gui" ? CURSOR_GUI.tool : AGENT_CATALOG.find((a) => a.id === id)?.tool ?? id);
+  // THE WAYS EACH AGENT RUNS (F232): the terminal, VS Code, its own editor — as this machine has them.
+  const here = { hasTool: deps.hasTool ?? (() => false), vscode: { cli: deps.vscodeCli?.() ?? null } };
+  /** "Claude Code in VS Code", "Cursor, the Cursor editor", "IBM Bob" for a plain CLI kind. */
+  const kindPhrase = (kind: string, ways: readonly AgentWay[] = []): string => {
+    const tool = toolName(agentIdOfKind(kind));
+    const way = ways.find((w) => w.kind === kind);
+    return way && kind !== agentIdOfKind(kind) ? wayPhrase(tool, way) : kind === "cursor-gui" ? CURSOR_GUI.tool : tool;
+  };
   const cursorGui = approved.ids.includes("cursor") && (deps.hasTool?.("cursor") ?? false);
   const offer = [...offerable(statuses, approved.ids)];
   if (cursorGui) offer.push({ candidate: CURSOR_GUI, installed: true, credentialPresent: null });
   const blocked: string[] = [];
   const justInstalled = new Set<string>();
   /** A silent choice as a launch kind: last time's Cursor editor stays the editor when it is still here. */
-  const launchOf = (d: ChoiceResult): AgentKind =>
-    d.source === "last-used" && lastUsed === "cursor-gui" && cursorGui && d.id === approvedIdOf(lastUsed) ? "cursor-gui" : kindOf(offer, d.id!);
+  const launchOf = (d: ChoiceResult): AgentKind => {
+    if (d.source === "last-used" && lastUsed && d.id === approvedIdOf(lastUsed)) {
+      // Last time's way, when it is still here as it was: the Cursor editor, or an agent in VS Code or its editor.
+      if (lastUsed === "cursor-gui" && cursorGui) return "cursor-gui";
+      const ways = orgList ? pickerRows(orgList, statuses, lastUsed, [], here).find((r) => r.id === d.id)?.ways ?? [] : [];
+      if (lastUsed !== d.id && ways.some((w) => w.kind === lastUsed && w.state === "installed")) return lastUsed;
+    }
+    return kindOf(offer, d.id!);
+  };
 
   /** Launch; an account failure is said plainly and remembered, so the list can leave that agent out. */
   const start = async (kind: AgentKind): Promise<number | "blocked"> => {
     // Remembered as soon as it is chosen, so next time on this project Enter is this one (a shell is not an agent).
     if (kind !== "shell") writeLastAgent(deps.fs, deps.config.agentWorkRoot, deps.me, p.projectId, kind);
-    print(`  Launching ${kind === "cursor-gui" ? "Cursor (GUI)" : kind} in ${projectDir}…`);
+    print(`  Launching ${kind === "cursor-gui" ? "Cursor (GUI)" : kind.includes("@") ? kindPhrase(kind, orgList ? pickerRows(orgList, statuses, null, [], here).flatMap((r) => r.ways) : []) : kind} in ${projectDir}…`);
     const r = await launch(kind, projectDir, kickoff());
     if (typeof r === "number") return r;
     print("");
-    print(`  ${accountFailureLine(kind === "cursor-gui" ? "cursor" : kind, r)}`);
+    print(`  ${accountFailureLine(agentIdOfKind(kind), r)}`);
     log("warn", "the agent's account stopped it", "gov-work:cli:work-flow", "runWorkFlow", { agent: kind, reason: r.reason });
     blocked.push(kind);
     return "blocked";
@@ -1396,12 +1444,54 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
 
   const label = `${/^(PRJ-\d+)/i.exec(p.projectId)?.[1] ?? p.projectId} (approved by ${deps.config.orgName || deps.config.githubOrg})`;
 
+  /**
+   * The second question (F232): how the chosen agent runs. Skipped when only one way can be taken. Returns the way,
+   * or null when the answer was no answer (the caller counts it as a miss and shows the list again).
+   */
+  const chooseWay = async (row: AgentRow): Promise<AgentWay | null> => {
+    const one = onlyWay(row.ways);
+    if (one && !needsWayQuestion(row.ways)) return one;
+    const def = wayDefault(row.ways, lastUsed);
+    print("");
+    for (const line of wayLines(row.name, row.ways, lastUsed)) print(line);
+    const i = resolveWayAnswer(await deps.prompt(wayPrompt(row.ways, def)), row.ways, def);
+    if (i === null) { print(`  ✗ Choose a number from 1 to ${row.ways.length}.`); return null; }
+    return row.ways[i]!;
+  };
+
+  /**
+   * Install a CLI way the person chose, with their yes. True when it is now ready. A way gov cannot install (an
+   * editor, VS Code) says where to get it instead.
+   */
+  const ready = async (row: AgentRow, way: AgentWay): Promise<boolean> => {
+    if (way.state === "installed" || justInstalled.has(way.kind)) return true;
+    const what = wayPhrase(row.name, way);
+    if (way.state === "manual") { print(`  gov cannot install ${what} itself — install it from ${way.url ?? "the vendor's site"}, then run gov work again.`); return false; }
+    if (!deps.installAgent) { print(`  Install it with:  gov agent install ${row.id}`); return false; }
+    const yes = (await deps.prompt(`  Install ${row.name} now? [Y/n] : `)).trim();
+    if (/^n(o)?$/i.test(yes)) return false;
+    if (!(await deps.installAgent(row.id, deps.ask))) {
+      // INSTALLED IS NOT READY (#200): the lines above say what it still needs. Back to the list.
+      print(`  ${row.name} is not ready yet — the lines above say what it still needs.`);
+      return false;
+    }
+    justInstalled.add(way.kind);
+    print(`  ✓ ${row.name} is ready.`);
+    return true;
+  };
+
+  /** The rows, with any CLI gov installed during this run counted as installed. */
+  const rowsNow = (list: readonly { readonly id: string; readonly default?: boolean }[]): AgentRow[] =>
+    pickerRows(list, statuses, lastUsed, blocked.map(agentIdOfKind), here).map((r) => {
+      const ways = r.ways.map((w) => (justInstalled.has(w.kind) ? { ...w, state: "installed" as const } : w));
+      return ways.some((w, i) => w !== r.ways[i]) ? { ...r, ways, state: "installed" as const } : r;
+    });
+
   /** The picker: every approved agent, less any whose account stopped it. Bounded — it never loops on a stream. */
   const picker = async (list: readonly { readonly id: string; readonly default?: boolean }[]): Promise<number> => {
     let misses = 0;
     for (;;) {
-      const st = statuses.map((s) => (justInstalled.has(s.candidate.id) ? { ...s, installed: true } : s));
-      const rows = pickerRows(list, st, lastUsed, blocked, cursorGui);
+      const rows = rowsNow(list);
       if (!rows.some((r) => r.state !== "unlaunchable")) {
         print("");
         print(blocked.length ? "  No other approved agent to offer here." : "  None of your organization's approved agents can be started from gov.");
@@ -1414,28 +1504,20 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
         return exitOf(await launch("shell", projectDir, kickoff()));
       }
       const def = pickerDefault(rows, lastUsed, defaultAgent(list));
+      const last = lastWay(rows, lastUsed);
       print("");
       for (const line of pickerLines(rows, label)) print(line);
-      const i = resolvePickerAnswer(await deps.prompt(pickerPrompt(rows, def)), rows, def);
+      const raw = await deps.prompt(pickerPrompt(rows, def, last));
+      const i = resolvePickerAnswer(raw, rows, def);
       if (i === null) { misses++; print(`  ✗ Choose a number from 1 to ${rows.length}.`); continue; }
       const row = rows[i]!;
       if (row.state === "unlaunchable") { misses++; print(`  gov cannot start ${row.name} — use it outside gov, or choose another.`); continue; }
-      if (row.state === "manual") { misses++; print(`  gov cannot install ${row.name} itself — install it from ${row.url ?? "the vendor's site"}, then run gov work again.`); continue; }
-      if (row.state === "installable") {
-        if (!deps.installAgent) { misses++; print(`  Install it with:  gov agent install ${row.id}`); continue; }
-        const yes = (await deps.prompt(`  Install ${row.name} now? [Y/n] : `)).trim();
-        if (/^n(o)?$/i.test(yes)) { misses++; continue; }
-        if (!(await deps.installAgent(row.id, deps.ask))) {
-          // INSTALLED IS NOT READY (#200): the lines above say what it still needs. Back to the list.
-          misses++;
-          print(`  ${row.name} is not ready yet — the lines above say what it still needs.`);
-          continue;
-        }
-        justInstalled.add(row.id);
-        print(`  ✓ ${row.name} is ready.`);
-      }
-      decide("agent", row.launch, "asked", "gov-work:cli:work-flow", "runWorkFlow", { offered: rows.map((r) => r.launch), blocked });
-      const r = await start(row.launch);
+      // ENTER ON LAST TIME'S AGENT OPENS LAST TIME'S WAY — one key for a returning person (F232, condition 1).
+      const way = raw.trim() === "" && last && last.row === i ? last.way : await chooseWay(row);
+      if (!way) { misses++; continue; }
+      if (!(await ready(row, way))) { misses++; continue; }
+      decide("agent", way.kind, "asked", "gov-work:cli:work-flow", "runWorkFlow", { offered: rows.map((r) => r.launch), ways: row.ways.map((w) => w.kind), blocked });
+      const r = await start(way.kind);
       if (r !== "blocked") return r;
       misses = 0;
     }
@@ -1482,13 +1564,17 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     // Cursor's CLI and editor are one approval: last time's form if it is here, else the CLI, else the editor.
     // One approved but NOT installed still goes to the list, because installing it is the person's to agree to.
     if (orgList.length === 1) {
-      const only = orgList[0]!.id;
-      const here = offer.filter((o) => o.candidate.id === only).map((o) => (o.candidate === CURSOR_GUI ? "cursor-gui" : o.candidate.id));
-      if (here.length) {
-        const kind = lastUsed && here.includes(lastUsed) ? lastUsed : here[0]!;
-        print(`  Opening ${toolName(kind)} — the only agent your organization approves.`);
-        decide("agent", kind, "only-one", "gov-work:cli:work-flow", "runWorkFlow", { offered: here });
-        return after(await start(kind));
+      const row = rowsNow(orgList)[0];
+      const installed = row ? row.ways.filter((w) => w.state === "installed") : [];
+      if (row && installed.length) {
+        // Last time's way when it is here; else the only installed way; else the second question (F232).
+        const kept = installed.find((w) => w.kind === lastUsed) ?? (installed.length === 1 && !needsWayQuestion(row.ways) ? installed[0]! : null);
+        const way = kept ?? await chooseWay(row);
+        if (way && (await ready(row, way))) {
+          print(`  Opening ${kindPhrase(way.kind, row.ways)} — the only agent your organization approves.`);
+          decide("agent", way.kind, "only-one", "gov-work:cli:work-flow", "runWorkFlow", { offered: row.ways.map((w) => w.kind) });
+          return after(await start(way.kind));
+        }
       }
     }
     return picker(orgList);

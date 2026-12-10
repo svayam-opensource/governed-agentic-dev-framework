@@ -3,6 +3,7 @@
 import { expect } from "chai";
 import { harnessAtDefault } from "../helpers/harness-at-default.js";
 import { unstartedPage, myProjects, seedableBoards, workspaceState, NOT_STARTED, runWorkFlow, agentLaunchSpec, agentKindFromFlag, sessionStartPrompt, ensureRootProtocol, startSession, projectFromPath, matchProjects, resolveAgent, unauthorizedAgentLines, type WorkFlowDeps } from "../../src/cli/work-flow.js";
+import { harnessFileFor } from "../../src/cli/agent-catalog.js";
 import { AGENT_CATALOG } from "../../src/cli/agent-catalog.js";
 import type { Projects } from "../../src/lifecycle/project-list.js";
 import type { AnchorCreator, AnchorInfo } from "../../src/lifecycle/anchor.js";
@@ -1228,6 +1229,44 @@ describe("gov-work — the agent picker lists every approved agent (2026-10-08)"
     await runWorkFlow(d);
     expect(asked).to.include("  Choose [1/2/3] (Enter = 1, IBM Bob) : ");
     expect(launched.map(([a]) => a)).to.deep.equal(["ibm-bob"]);
+  });
+
+  // ── PRJ-121 F232 (ruled 2026-12-10): which agent, then how it runs ─────────────────────────────────────────
+  it("F232: choosing Claude Code with VS Code here asks how it runs, launches it in VS Code, and remembers the way", async () => {
+    const { fs, files } = memFs();
+    const { deps: d, asked, out, launched } = geneva({
+      fs, hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code", answers: ["3", "2"],
+    });
+    await runWorkFlow(d);
+    expect(out.join("\n")).to.contain("How should Claude Code run?");
+    expect(asked).to.include("  Choose [1/2] (Enter = 1, in the terminal) : ");
+    expect(launched.map(([a]) => a)).to.deep.equal(["claude-code@vscode"]);
+    expect(JSON.parse(files.get(px(RECORD_7))!).agent).to.equal("claude-code@vscode");
+    // Next time, Enter is that agent AND that way, with no second question.
+    const again = geneva({ fs, hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code", answers: [""] });
+    await runWorkFlow(again.deps);
+    expect(again.asked).to.include("  Choose [1/2/3] (Enter = 3, Claude Code in VS Code — as last time) : ");
+    expect(again.out.join("\n")).to.not.contain("How should Claude Code run?");
+    expect(again.launched.map(([a]) => a)).to.deep.equal(["claude-code@vscode"]);
+  });
+
+  it("F232: one way here (no VS Code): no second question — the terminal opens as before", async () => {
+    const { deps: d, out, launched } = geneva({ hasTool: (c: string) => c === "bob" || c === "claude", answers: ["3"] });
+    await runWorkFlow(d);
+    expect(out.join("\n")).to.not.contain("How should");
+    expect(launched.map(([a]) => a)).to.deep.equal(["claude-code"]);
+  });
+
+  it("F232: a VS Code way launches VS Code on the project, makes sure of the extension, and is governed like the CLI", () => {
+    const app = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+    const spec = agentLaunchSpec("claude-code@vscode", "/p", "GO", { HOME: "/Users/x" }, undefined, (q) => q === app, "darwin");
+    expect(spec).to.deep.include({ cmd: app, args: ["/p"], detached: true, ensureExtension: { cli: app, id: "anthropic.claude-code" } });
+    expect(agentLaunchSpec("ibm-bob@editor", "/p", "GO")).to.deep.include({ cmd: "bob-ide", args: ["/p"], detached: true });
+    expect(harnessFileFor("claude-code@vscode")).to.equal("CLAUDE.md");
+    expect(unauthorizedAgentLines("claude-code@vscode", [{ id: "claude-code" }])).to.equal(null);
+    expect(unauthorizedAgentLines("claude-code@vscode", [{ id: "cursor" }])).to.not.equal(null);
+    expect(agentKindFromFlag("claude-code@vscode")).to.equal("claude-code@vscode");
+    expect(agentKindFromFlag("aider@vscode"), "a way the catalog does not have").to.equal(null);
   });
 
   it("the choice is recorded per project and per developer, locally, once it is made", async () => {
