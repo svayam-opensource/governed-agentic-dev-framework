@@ -7,7 +7,6 @@
  * guidance. Pure over injected deps (ports + run + prompt/print), so it's testable.
  */
 import * as fs from "node:fs";
-import { spawnSync } from "node:child_process";
 import * as path from "node:path";
 import { isRateLimited, type BoardSummary, type Projects } from "../lifecycle/project-list.js";
 import type { AnchorCreator } from "../lifecycle/anchor.js";
@@ -36,7 +35,7 @@ import {
   type PickerRow, type PickerSettings,
 } from "./project-picker.js";
 import { inForce, type RuleRow } from "../rules/model/rule-row.js";
-import { runCaptureAsync, type CapturedRun } from "../run-process.js";
+import { runCapture, runCaptureAsync, type CapturedRun } from "../run-process.js";
 import { lastUsedLabel, orderLocal, scanLocalProjects, type LocalProject } from "../lifecycle/local-projects.js";
 
 /**
@@ -500,11 +499,9 @@ export interface LaunchSpec {
 
 /** `<cmd> <argv>`'s output (stdout + stderr), or null when it cannot run. Short: a help screen, not a session. */
 export function helpTextOf(cmd: string, argv: readonly string[]): string | null {
-  try {
-    const r = spawnSync(cmd, [...argv], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] });
-    if (r.error) return null;
-    return `${r.stdout ?? ""}${r.stderr ?? ""}`;
-  } catch { return null; }
+  const r = runCapture(cmd, argv, { timeoutMs: 5000, pgm: "gov-work:cli:work-flow", fn: "helpTextOf" });
+  if (r.notFound || r.timedOut || r.error) return null;
+  return `${r.stdout}${r.stderr}`;
 }
 
 /**

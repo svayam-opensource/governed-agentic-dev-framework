@@ -4,7 +4,7 @@
 // PUT TEXT ON THE CLIPBOARD (PRJ-121 F236) — the session-start protocol, for an agent release that cannot take it as
 // a first message. Never a secret: callers pass the protocol only. Each platform's own tool; none found → false, and
 // the caller prints the text instead.
-import { spawnSync } from "node:child_process";
+import { runCapture } from "../run-process.js";
 
 /** The commands to try, in order, for this platform. */
 export function clipboardCommands(platform: NodeJS.Platform, env: Readonly<Record<string, string | undefined>>): ReadonlyArray<readonly [string, readonly string[]]> {
@@ -19,8 +19,8 @@ export function copyToClipboard(
   platform: NodeJS.Platform = process.platform,
   env: Readonly<Record<string, string | undefined>> = process.env,
   run: (cmd: string, args: readonly string[], input: string) => boolean = (cmd, args, input) => {
-    const r = spawnSync(cmd, [...args], { input, timeout: 5000, stdio: ["pipe", "ignore", "ignore"] });
-    return !r.error && r.status === 0;
+    const r = runCapture(cmd, args, { input, timeoutMs: 5000, pgm: "gov-work:cli:clipboard", fn: "copyToClipboard" });
+    return r.status === 0;
   },
 ): boolean {
   for (const [cmd, args] of clipboardCommands(platform, env)) if (run(cmd, args, text)) return true;
