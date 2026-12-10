@@ -265,6 +265,13 @@ append_to_path() {
 # A WRAPPER for gov: puts gov's Node first for its own invocation only, and hands over.
 write_wrapper() {
   local dir="$1" target="$2"
+  # NEVER WRAP A WRAPPER (PRJ-121 F230). A wrapper whose target is itself, or another wrapper
+  # this installer wrote, exec's in a circle and every `gov` after it hangs for ever — the
+  # installer included, at its own "prove it" step below. Refuse; the caller falls back.
+  [ -n "$target" ] || return 1
+  [ "$target" = "$dir/gov" ] && return 1
+  [ -e "$dir/gov" ] && [ "$target" -ef "$dir/gov" ] && return 1
+  is_installer_wrapper "$target" && return 1
   mkdir -p "$dir" || return 1
 
   # A SYMLINK IS NOT ENOUGH, and claiming otherwise is worse than saying nothing.
@@ -290,6 +297,32 @@ write_wrapper() {
     return 1
   fi
   return 0
+}
+
+# A file this installer wrote (it carries MARKER) — a wrapper, never the gov it should point at.
+is_installer_wrapper() { [ -f "$1" ] && grep -qF "$MARKER" "$1" 2>/dev/null; }
+
+# THE gov npm just installed — never a wrapper (PRJ-121 F230, Policy Owner ruling 2026-12-10).
+# `command -v gov` is the wrong question on a machine installed before: ~/.local/bin comes first
+# on PATH, so it answers with the wrapper the LAST install wrote, and a wrapper pointed at itself
+# loops for ever. Seen twice on the Policy Owner's Mac (2026-12-09, 2026-12-10): every reinstall
+# over a working wrapper hung at "Installing gov client". So: npm's own global bin first, then
+# the first `gov` on PATH that this installer did not write.
+real_gov_bin() {
+  local prefix p d
+  prefix="$(npm prefix -g 2>/dev/null || true)"
+  if [ -n "$prefix" ]; then
+    for p in "$prefix/bin/gov" "$prefix/gov"; do
+      [ -x "$p" ] && ! is_installer_wrapper "$p" && { printf '%s\n' "$p"; return 0; }
+    done
+  fi
+  local IFS=:
+  for d in $PATH; do
+    [ -n "$d" ] || continue
+    p="$d/gov"
+    [ -x "$p" ] && ! is_installer_wrapper "$p" && { printf '%s\n' "$p"; return 0; }
+  done
+  return 1
 }
 
 # Is this a `gov` we may (over)write — absent, or one this installer wrote before (it carries MARKER)?
@@ -546,11 +579,14 @@ install_gov() {
   spin "downloading and installing gov (this takes a moment)" \
     npm "${npm_args[@]}" \
     || die "npm could not install $GOV_PKG — the output above says why"
-  ok "$(gov --version 2>/dev/null | head -1 || echo "gov installed")"
+  # Ask the gov npm installed, not whatever `gov` PATH finds first — that can be an old
+  # wrapper, and a looping one never answers (F230).
+  local gov_bin ver=""; gov_bin="$(real_gov_bin || true)"
+  [ -n "$gov_bin" ] && ver="$("$gov_bin" --version 2>/dev/null | head -1)"
+  ok "${ver:-gov installed}"
   say "===> 2. [✓] Install the governance client — gov"
 
   # Prefer the shell the person is actually in over a shell they have to go and open.
-  local gov_bin; gov_bin="$(command -v gov 2>/dev/null || true)"
   make_reachable "$gov_bin" || true
 }
 

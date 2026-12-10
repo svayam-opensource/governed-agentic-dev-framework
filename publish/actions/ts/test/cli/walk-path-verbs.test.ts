@@ -50,7 +50,8 @@ const MODES: readonly ContextMode[] = ["none", "governed", "project"];
 /** Where the walker meets each command, and the check that they do. Keyed by `<who> <command>`. */
 const REACH: Record<string, () => void> = {
   "install gov --version": () => {
-    expect(installRunLines().some((l) => /\bgov --version\b/.test(l)), "install.sh runs `gov --version`").to.equal(true);
+    // Since F230 it asks the gov npm installed (`"$gov_bin" --version`), never an old wrapper first on PATH.
+    expect(installRunLines().some((l) => /\bgov(_bin")? --version\b/.test(l)), "install.sh runs `gov --version`").to.equal(true);
   },
   "install gov doctor --fix": () => {
     expect(installRunLines().some((l) => /^\s*gov doctor --fix < \/dev\/tty/.test(l)), "install.sh runs `gov doctor --fix` on the terminal").to.equal(true);
