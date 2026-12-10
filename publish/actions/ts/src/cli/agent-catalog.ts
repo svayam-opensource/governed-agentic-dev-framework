@@ -62,6 +62,11 @@ export interface AgentVariant {
   readonly hosts?: readonly string[];
   /** The agent's own login command, when it has one — tier 1 of the sign-in design. */
   readonly login?: readonly string[];
+  /**
+   * For extensions: a link the host opens to show the agent with `{prompt}` (URL-encoded) FILLED IN — PRJ-121 F234.
+   * Without it VS Code opens on its own default chat and the session-start protocol waits for a first message.
+   */
+  readonly openPromptUrl?: string;
 }
 
 export interface AgentCandidate {
@@ -248,7 +253,11 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
         // Seen 2026-12-02, claude 2.1.334, fresh Ubuntu container: `claude auth login` skips first-run setup, prints
         // the URL as a plain line and a "Paste code" prompt, and exits when signed in.
         login: ["claude", "auth", "login"] },
-      { kind: "extension", label: "in VS Code", extensionId: "anthropic.claude-code", hosts: ["code", "cursor", "windsurf"] },
+      // F234: the extension's own `/open?prompt=` link (read from anthropic.claude-code 2.1.340's URI handler,
+      // 2026-12-10). It opens a Claude panel with the prompt filled in and says "Prompt from an external link. Review
+      // it before you send it." — it never SENDS it: one Enter from the person, by the extension's design.
+      { kind: "extension", label: "in VS Code", extensionId: "anthropic.claude-code", hosts: ["code", "cursor", "windsurf"],
+        openPromptUrl: "vscode://anthropic.claude-code/open?prompt={prompt}" },
     ] },
   { id: "cursor", tool: "Cursor", launch: "cli", cmd: "cursor-agent", promptArgv: ["{prompt}"],
     // NO headlessArgv YET — NOT SEEN TO ANSWER (2026-10-12, L16). cursor-agent 2026.07.16-899851b --help lists

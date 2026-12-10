@@ -485,6 +485,11 @@ export interface LaunchSpec {
   readonly promptText: string;
   /** A VS Code way (F232): the extension to make sure of, through VS Code's own command, before VS Code opens. */
   readonly ensureExtension?: { readonly cli: string; readonly id: string };
+  /**
+   * F234: after the window opens, `<cli> --open-url <url>` — the agent's panel with the session-start prompt filled in.
+   * When present the prompt travels this way, so `promptToPaste` is absent.
+   */
+  readonly openUrl?: { readonly cli: string; readonly url: string };
 }
 
 /**
@@ -553,7 +558,14 @@ export function agentLaunchSpec(
       if (!v?.extensionId) return null;
       // The app's own command when it is there (macOS does not put `code` on PATH), else `code` from PATH.
       const cli = vscodeCli(() => false, exists, platform, env.HOME) ?? "code";
-      return { cmd: cli, args: [cwd], detached: true, promptToPaste: inject, promptText: inject, ensureExtension: { cli, id: v.extensionId } };
+      const ensureExtension = { cli, id: v.extensionId };
+      // F234 (Policy Owner, 2026-12-10): open the AGENT, not just the folder — VS Code otherwise shows its own default
+      // chat (Copilot), and the protocol waits for someone to find the agent and type.
+      if (v.openPromptUrl) {
+        const url = v.openPromptUrl.replace("{prompt}", encodeURIComponent(inject));
+        return { cmd: cli, args: [cwd], detached: true, promptText: inject, ensureExtension, openUrl: { cli, url } };
+      }
+      return { cmd: cli, args: [cwd], detached: true, promptToPaste: inject, promptText: inject, ensureExtension };
     }
     if (agent.endsWith("@editor")) {
       const v = c.variants?.find((x) => x.kind === "editor" && x.cmd);
