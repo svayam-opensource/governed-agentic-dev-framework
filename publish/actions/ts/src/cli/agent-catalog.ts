@@ -148,6 +148,14 @@ export interface AgentCandidate {
   readonly oneShotNeedsCredential?: true;
   readonly interactivePromptArgv?: readonly string[];
   /**
+   * AN OLDER RELEASE MAY NOT TAKE THAT FIRST MESSAGE (PRJ-121 F236, ruled 2026-12-10). gov reads `<cmd> <helpArgv>`;
+   * when `accepts` does not match it, the release has no prompt argument, so gov starts `fallbackArgv` instead and
+   * puts the protocol on the clipboard to paste — saying that updating the agent removes the step. Seen: bob 2.0.2
+   * ("too many arguments. Expected 0 arguments but got 1"); bob 2.1.0's help lists `prompt  Prompt to start an
+   * interactive session`.
+   */
+  readonly interactivePromptProbe?: { readonly helpArgv: readonly string[]; readonly accepts: RegExp; readonly fallbackArgv: readonly string[] };
+  /**
    * HOW TO RUN IT WITH NOBODY AT THE TERMINAL, with `{prompt}` substituted (PRJ-121 intent 03, L16; 03-Q16).
    *
    * `gov autorun` runs an agent headless: it takes the prompt, works, prints, and EXITS with a code gov reads. The
@@ -428,6 +436,7 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     // `-p` needs BOB_API_KEY; without one, `bob <prompt>` (bob 2.1.0 --help: "prompt  Prompt to start an interactive
     // session") — F196, ruled 2026-12-02. Seen on a fresh Ubuntu container, 2026-12-02.
     oneShotNeedsCredential: true, interactivePromptArgv: ["{prompt}"],
+    interactivePromptProbe: { helpArgv: ["--help"], accepts: /^\s*prompt\s{2,}\S/m, fallbackArgv: ["chat"] },
     credentialEnv: "BOB_API_KEY", signsInItself: true, signupUrl: "https://bob.ibm.com", vendor: "IBM",
     // SEEN on a container walk, 2026-10-08 (F24): "Error: Your Free trial has expired. You have reached the end of
     // your free trial period. Upgrade your plan to continue." gov called it a first-run step and offered Bob again.
