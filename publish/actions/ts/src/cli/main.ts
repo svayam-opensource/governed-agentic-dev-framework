@@ -33,6 +33,12 @@ import { readExistingOrgConfig, deriveOrgConfig } from "../setup/setup.js";
 import { interviewSummary } from "../setup/interview.js";
 import { parseTarget, preflight as createPreflight, explainFailure, findExistingGovernanceRepo, waitForTemplateContent, canAdoptExisting, archivePathFor, INHERITED_DIRS, cleanSlateEntries, strayRootEntries, PER_PROJECT_TOKENS, setupTokenValues, renderManifest, selectSetupContent, substituteTokens, leftoverTokens, type CreateIo, type ManifestLine } from "../setup/create.js";
 import { runMenu, type MenuContext, type MenuHandlers } from "./menu.js";
+import { realTerminalFor } from "./real-tty.js";
+import { vscodeCli } from "./agent-ways.js";
+
+/** Is `id` among VS Code's extensions? Read with VS Code's own command; unreadable → no. */
+const vscodeHasExt = (cli: string, id: string): boolean =>
+  (tryRunProcess(cli, ["--list-extensions"]) ?? "").split(/\r?\n/).some((l) => l.trim().toLowerCase() === id.toLowerCase());
 import { runWorkFlow, myProjects, agentLaunchSpec, projectFromPath, kickoffPrompt, HEADLESS_EXEC, type AgentKind } from "./work-flow.js";
 import { autorunCommand } from "../autorun/command.js";
 import { recordStamp } from "../autorun/record.js";
@@ -1734,6 +1740,17 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
     // The three facts the agent menu needs (#195): what is on PATH, what keys are
     // set (presence only — never the value), and what this org has approved.
     hasTool: (cmd: string) => tryRun(cmd, ["--version"]) !== undefined,
+    // VS Code, for the agents' "in VS Code" way (F232) — found inside the app when `code` is not on PATH.
+    vscodeCli: () => vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME),
+    vscodeHasExtension: (id: string) => {
+      const cli = vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME);
+      return Boolean(cli && vscodeHasExt(cli, id));
+    },
+    // Only ever called after the person's yes (work-flow.ts `ready`).
+    addVscodeExtension: (id: string) => {
+      const cli = vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME);
+      return Boolean(cli && okProcess(cli, ["--install-extension", id], { pgm: "gov-work:cli:main", fn: "vscode-extension" }) && vscodeHasExt(cli, id));
+    },
     env: process.env,
     approvedAgents: () => parseAuthorizedAgents(fs.readFile(path.join(resolved.home, GOVERNANCE_PATH))),
     // The joiner's ordinary case: nothing installed, and the org already chose what
@@ -1958,6 +1975,11 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         ...(credEnv ? { credentialEnv: credEnv, credentialPresent: Boolean(process.env[credEnv]) } : {}),
       });
       closeLog();                              // spawnSync blocks until the agent exits; flush first
+      // THE AGENT'S EXTENSION IS NEVER ADDED HERE (Policy Owner, 2026-12-10: ask first). The picker asks and adds it;
+      // a launch that skipped the picker (--agent=, work.agent.ask never) only SAYS it is missing.
+      if (s.ensureExtension && !vscodeHasExt(s.ensureExtension.cli, s.ensureExtension.id)) {
+        process.stderr.write(`  ${s.ensureExtension.id} is not in VS Code, so the agent will not be there. Add it from VS Code's Extensions view.\n`);
+      }
       if (s.detached) {
         // A desktop agent (`code`, `cursor`) is a .cmd shim on Windows — resolved like every other spawn (#223).
         let dp: SpawnPlan;
@@ -1968,8 +1990,17 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
 
       const runIt = (args: readonly string[]): { status: number; error: boolean; ms: number } => {
         const at = Date.now();
-        const rr = { status: runInteractive(s.cmd, [...args], { cwd, pgm: "gov-work:cli:main", fn: "agent-launch", meta: { agent: s.cmd } }) };
-        return { status: rr.status, error: rr.status !== 0, ms: Date.now() - at };
+        // THE REAL TERMINAL, NOT ITS ALIAS (PRJ-121 F231). The installer runs inside `curl … | bash`, so it can only
+        // hand gov a terminal by `gov < /dev/tty`. Claude Code (a Bun program) then died at once on macOS —
+        // `EINVAL: invalid argument, kqueue` — because kqueue will not watch the /dev/tty alias. The device behind
+        // it (/dev/ttys003) is what a shell gives an agent, and it works; so the agent gets that.
+        const tty = realTerminalFor(0);
+        try {
+          const rr = { status: runInteractive(s.cmd, [...args], { cwd, pgm: "gov-work:cli:main", fn: "agent-launch", meta: { agent: s.cmd, ...(tty ? { stdin: tty.path } : {}) }, ...(tty ? { spawn: { stdio: [tty.fd, "inherit", "inherit"] } } : {}) }) };
+          return { status: rr.status, error: rr.status !== 0, ms: Date.now() - at };
+        } finally {
+          if (tty) try { fsSync.closeSync(tty.fd); } catch { /* closed with the process */ }
+        }
       };
 
       // A ONE-SHOT FIRST MESSAGE IS READ AS IT RUNS, NOT HIDDEN (PRJ-121, 2026-09-22). An agent with `resume`
@@ -1995,7 +2026,14 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         s.resume ? await runCapture(args) : runIt(args);
 
       let r: { status: number; error: boolean; ms: number; out?: string } = await firstRun(s.args);
-      if (r.error) { process.stderr.write(`  could not launch '${s.cmd}' — is it installed and on PATH?\n`); return 1; }
+      // SAY WHICH FAILURE IT WAS (F231). Every non-zero exit used to print "is it installed and on PATH?" — so a
+      // Claude Code that started and then crashed was reported as missing. 127 is gov's "not found" (run-process).
+      if (r.error) {
+        process.stderr.write(r.status === 127
+          ? `  could not launch '${s.cmd}' — is it installed and on PATH?\n`
+          : `  '${s.cmd}' started and then stopped with exit status ${r.status} — its own message above says why.\n`);
+        return 1;
+      }
 
       // AN ACCOUNT, NOT A FIRST RUN (F24, 2026-10-08). IBM Bob exited "Your Free trial has expired … Upgrade your plan
       // to continue", and the first-run text below called it "accepting a licence, or signing in" and offered to open
