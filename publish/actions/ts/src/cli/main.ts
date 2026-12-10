@@ -35,6 +35,10 @@ import { parseTarget, preflight as createPreflight, explainFailure, findExisting
 import { runMenu, type MenuContext, type MenuHandlers } from "./menu.js";
 import { realTerminalFor } from "./real-tty.js";
 import { vscodeCli } from "./agent-ways.js";
+
+/** Is `id` among VS Code's extensions? Read with VS Code's own command; unreadable → no. */
+const vscodeHasExt = (cli: string, id: string): boolean =>
+  (tryRunProcess(cli, ["--list-extensions"]) ?? "").split(/\r?\n/).some((l) => l.trim().toLowerCase() === id.toLowerCase());
 import { runWorkFlow, myProjects, agentLaunchSpec, projectFromPath, kickoffPrompt, HEADLESS_EXEC, type AgentKind } from "./work-flow.js";
 import { autorunCommand } from "../autorun/command.js";
 import { recordStamp } from "../autorun/record.js";
@@ -1738,6 +1742,15 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
     hasTool: (cmd: string) => tryRun(cmd, ["--version"]) !== undefined,
     // VS Code, for the agents' "in VS Code" way (F232) — found inside the app when `code` is not on PATH.
     vscodeCli: () => vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME),
+    vscodeHasExtension: (id: string) => {
+      const cli = vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME);
+      return Boolean(cli && vscodeHasExt(cli, id));
+    },
+    // Only ever called after the person's yes (work-flow.ts `ready`).
+    addVscodeExtension: (id: string) => {
+      const cli = vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME);
+      return Boolean(cli && okProcess(cli, ["--install-extension", id], { pgm: "gov-work:cli:main", fn: "vscode-extension" }) && vscodeHasExt(cli, id));
+    },
     env: process.env,
     approvedAgents: () => parseAuthorizedAgents(fs.readFile(path.join(resolved.home, GOVERNANCE_PATH))),
     // The joiner's ordinary case: nothing installed, and the org already chose what
@@ -1962,18 +1975,10 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         ...(credEnv ? { credentialEnv: credEnv, credentialPresent: Boolean(process.env[credEnv]) } : {}),
       });
       closeLog();                              // spawnSync blocks until the agent exits; flush first
-      // THE AGENT'S EXTENSION, BEFORE VS CODE OPENS (F232). Choosing "Claude Code in VS Code" with the extension
-      // missing would open an editor with no agent in it. VS Code's own command installs it; a failure is said, and
-      // VS Code still opens — the person can add it from the Extensions view.
-      if (s.ensureExtension) {
-        const { cli, id } = s.ensureExtension;
-        const have = (tryRun(cli, ["--list-extensions"]) ?? "").split(/\r?\n/).some((l) => l.trim().toLowerCase() === id.toLowerCase());
-        if (!have) {
-          process.stderr.write(`  Adding the ${id} extension to VS Code…\n`);
-          if (!okProcess(cli, ["--install-extension", id], { pgm: "gov-work:cli:main", fn: "agent-launch" })) {
-            process.stderr.write(`  VS Code could not add ${id}. Add it from VS Code's Extensions view; the project opens now.\n`);
-          }
-        }
+      // THE AGENT'S EXTENSION IS NEVER ADDED HERE (Policy Owner, 2026-12-10: ask first). The picker asks and adds it;
+      // a launch that skipped the picker (--agent=, work.agent.ask never) only SAYS it is missing.
+      if (s.ensureExtension && !vscodeHasExt(s.ensureExtension.cli, s.ensureExtension.id)) {
+        process.stderr.write(`  ${s.ensureExtension.id} is not in VS Code, so the agent will not be there. Add it from VS Code's Extensions view.\n`);
       }
       if (s.detached) {
         // A desktop agent (`code`, `cursor`) is a .cmd shim on Windows — resolved like every other spawn (#223).

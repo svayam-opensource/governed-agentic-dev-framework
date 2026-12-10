@@ -1250,6 +1250,49 @@ describe("gov-work — the agent picker lists every approved agent (2026-10-08)"
     expect(again.launched.map(([a]) => a)).to.deep.equal(["claude-code@vscode"]);
   });
 
+  // Policy Owner, 2026-12-10: gov must get the person's permission before adding an agent's extension to VS Code.
+  it("F232: the agent's VS Code extension is added only after the person says yes", async () => {
+    const added: string[] = [];
+    const prompts: string[] = [];
+    const { deps: d, launched } = geneva({
+      hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code",
+      vscodeHasExtension: () => false, addVscodeExtension: (id: string) => { added.push(id); return true; },
+      answers: ["3", "2"],
+    });
+    const ask = d.prompt;
+    const withYes = { ...d, prompt: async (q: string) => { prompts.push(q); return /Add it to VS Code now\?/.test(q) ? "y" : ask(q); } };
+    await runWorkFlow(withYes);
+    expect(prompts).to.include("  Claude Code needs its VS Code extension (anthropic.claude-code). Add it to VS Code now? [Y/n] : ");
+    expect(added).to.deep.equal(["anthropic.claude-code"]);
+    expect(launched.map(([a]) => a)).to.deep.equal(["claude-code@vscode"]);
+  });
+
+  it("F232: a no leaves VS Code untouched and does not open it — the list comes back", async () => {
+    const added: string[] = [];
+    const { deps: d, out, launched } = geneva({
+      hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code",
+      vscodeHasExtension: () => false, addVscodeExtension: (id: string) => { added.push(id); return true; },
+      answers: ["3", "2", "1"],
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => (/Add it to VS Code now\?/.test(q) ? "n" : ask(q)) });
+    expect(added, "nothing added without a yes").to.deep.equal([]);
+    expect(out.join("\n")).to.contain("Not added. Add anthropic.claude-code from VS Code's Extensions view");
+    expect(launched.map(([a]) => a), "VS Code was not opened; the person chose again (IBM Bob)").to.deep.equal(["ibm-bob"]);
+  });
+
+  it("F232: the extension already in VS Code: no question", async () => {
+    const asked: string[] = [];
+    const { deps: d, launched } = geneva({
+      hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code",
+      vscodeHasExtension: () => true, addVscodeExtension: () => { throw new Error("must not add"); }, answers: ["3", "2"],
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => { asked.push(q); return ask(q); } });
+    expect(asked.some((q) => /Add it to VS Code/.test(q))).to.equal(false);
+    expect(launched.map(([a]) => a)).to.deep.equal(["claude-code@vscode"]);
+  });
+
   it("F232: one way here (no VS Code): no second question — the terminal opens as before", async () => {
     const { deps: d, out, launched } = geneva({ hasTool: (c: string) => c === "bob" || c === "claude", answers: ["3"] });
     await runWorkFlow(d);

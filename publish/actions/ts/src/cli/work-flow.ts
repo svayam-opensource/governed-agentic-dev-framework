@@ -89,6 +89,13 @@ export interface WorkFlowDeps {
    * Absent from the deps: no VS Code, so no agent offers its "in VS Code" way.
    */
   readonly vscodeCli?: () => string | null;
+  /** Is this extension in VS Code already? Asked only for a VS Code way the person chose (F232). */
+  readonly vscodeHasExtension?: (id: string) => boolean;
+  /**
+   * Add an extension to VS Code — called ONLY after the person said yes (Policy Owner, 2026-12-10: "before adding the
+   * agent's extension, you must get the user's permission"). True when it is now there.
+   */
+  readonly addVscodeExtension?: (id: string) => boolean;
   /** The environment, for reporting a missing key without ever reading its value. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -1464,6 +1471,16 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
    * editor, VS Code) says where to get it instead.
    */
   const ready = async (row: AgentRow, way: AgentWay): Promise<boolean> => {
+    // A VS CODE WAY NEEDS THE AGENT'S EXTENSION — ADDED ONLY WITH A YES (Policy Owner, 2026-12-10). VS Code is the
+    // person's editor; what goes into it is theirs to agree to, exactly like installing an agent's CLI.
+    if (way.extensionId && way.state === "installed" && !justInstalled.has(way.kind) && deps.vscodeHasExtension && !deps.vscodeHasExtension(way.extensionId)) {
+      const yes = (await deps.prompt(`  ${row.name} needs its VS Code extension (${way.extensionId}). Add it to VS Code now? [Y/n] : `)).trim();
+      if (/^n(o)?$/i.test(yes)) { print(`  Not added. Add ${way.extensionId} from VS Code's Extensions view, or choose another way.`); return false; }
+      if (!deps.addVscodeExtension?.(way.extensionId)) { print(`  VS Code could not add ${way.extensionId} — add it from its Extensions view, or choose another way.`); return false; }
+      justInstalled.add(way.kind);
+      print(`  ✓ ${way.extensionId} is in VS Code.`);
+      return true;
+    }
     if (way.state === "installed" || justInstalled.has(way.kind)) return true;
     const what = wayPhrase(row.name, way);
     if (way.state === "manual") { print(`  gov cannot install ${what} itself — install it from ${way.url ?? "the vendor's site"}, then run gov work again.`); return false; }
