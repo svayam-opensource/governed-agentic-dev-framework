@@ -53,7 +53,7 @@ RUN set -e; \
     if [ -f /ctx/site/build.mjs ]; then site=/ctx/site; root=/ctx; else site=/ctx; root=; fi; \
     rm -rf /src/site && cp -r "$site" /src/site; \
     for e in $(node -p "Object.keys(require('./site/envs.json').envs).join(' ')"); do \
-      GOV_DEPS="$GOV_DEPS" node site/build.mjs "$e" --verify; \
+      GOV_DEPS="$GOV_DEPS" node site/build.mjs "$e" --verify --vsix; \
     done; \
     if [ "$GOV_LOCAL" = 1 ]; then \
       [ -n "$root" ] || { echo "GOV_LOCAL=1 needs build.context: repo — the local site is built from the worktree's install.sh and client, which a site/-only context does not contain"; exit 1; }; \
