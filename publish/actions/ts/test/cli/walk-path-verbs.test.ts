@@ -55,13 +55,14 @@ const REACH: Record<string, () => void> = {
   "install gov doctor --fix": () => {
     expect(installRunLines().some((l) => /^\s*gov doctor --fix < \/dev\/tty/.test(l)), "install.sh runs `gov doctor --fix` on the terminal").to.equal(true);
     // With no terminal it cannot run it, so it NAMES it at the point of need.
-    expect(installSh()).to.match(/say "\s+\$\{B\}gov doctor --fix\$\{RST\}"/);
+    // Named in the act-now style since F233: `act "… run: $(cmd "gov doctor --fix")"`.
+    expect(installSh()).to.match(/act ".*\$\(cmd "gov doctor --fix"\)"/);
   },
   "install gov": () => {
     // The hand-over to the first-run flow is BARE gov: the role question on a new machine, the menu on a set-up one —
     // the same thing install.sh's last word tells them to type.
     expect(installRunLines().some((l) => /^\s*gov < \/dev\/tty/.test(l)), "install.sh hands over with bare `gov`").to.equal(true);
-    expect(installSh()).to.match(/Run \$\{B\}gov\$\{RST\} on its own to open the menu/);
+    expect(installSh()).to.match(/act "Run \$\(cmd gov\) on its own to open the menu/);
   },
   "gov gov setup <org>/<repo>": () => {
     // The adopt interview's last act is `gov setup <org>/<repo>`, run by gov itself (createWorkspace).

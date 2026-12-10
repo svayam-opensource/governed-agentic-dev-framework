@@ -41,7 +41,7 @@ import { credentialNotice, planCredentialWrites, credentialsPathFor, storedCrede
 import { snapshotGovernance } from "../lifecycle/governance-snapshot.js";
 import { signInOptions, signInPrompt, parseSignInChoice, afterSkip, apiKeyIntro, type SignInFacts, type SignInMethod } from "./sign-in-choice.js";
 import { askFns, type AskFns } from "./ask.js";
-import { reporter, useColor, wrap, type Reporter } from "./format.js";
+import { askLine, reporter, useColor, wrap, type Reporter } from "./format.js";
 import { desktopHint, preferCli, browserCaveat } from "./desktop.js";
 /** One answer for the whole process: whether STDOUT can carry ANSI (#204). */
 const stdoutColor = (): boolean => useColor({ isTty: process.stdout.isTTY === true, env: process.env });
@@ -693,7 +693,7 @@ async function pauseBeforeLaunch(agent: string): Promise<void> {
   if (!process.stdin.isTTY) return;
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   try {
-    await new Promise<void>((resolve) => rl.question(`  Press Enter to start ${agent}… `, () => resolve()));
+    await new Promise<void>((resolve) => rl.question(askLine(`  Press Enter to start ${agent}… `), () => resolve()));
   } finally {
     rl.close();
   }
@@ -733,7 +733,7 @@ async function askYes(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false;         // nobody to ask; do not assume consent
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   try {
-    const a = await new Promise<string>((resolve) => rl.question(`  ${question} [Y/n] : `, resolve));
+    const a = await new Promise<string>((resolve) => rl.question(askLine(`  ${question} [Y/n] : `), resolve));
     return !/^n(o)?$/i.test(a.trim());
   } finally {
     rl.close();
@@ -757,7 +757,7 @@ const TEMPLATE_REPO = "svayam-opensource/governed-agentic-dev-framework";
 async function runCreateWorkspace(rawTarget: string, flags: Record<string, string | boolean>, preAnswers?: SetupPreAnswers): Promise<{ home: string; slug: string } | number> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   const ask = (q: string, def: string): Promise<string> =>
-    new Promise((res) => rl.question(def ? `  ${q} [${def}]: ` : `  ${q}: `, (a) => res(a.trim() || def)));
+    new Promise((res) => rl.question(askLine(def ? `  ${q} [${def}]: ` : `  ${q}: `), (a) => res(a.trim() || def)));
   const quietGh = (args: readonly string[]): string | null => {
     try { return runProcess("gh", [...args], { pgm: "gov-work:cli:main" }).trim(); }
     catch { return null; }                        // a 404 while the template copies is EXPECTED, not news
@@ -1918,11 +1918,11 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         process.stderr.write("\n");
         if (harness) {
           process.stderr.write(`${r1.step(`${agent} reads ${harness} in this project, and it carries the session-start protocol.`)}\n`);
-          process.stderr.write(`${r1.step("Say anything to begin — the protocol runs before it answers you.")}\n`);
-          if (saved) process.stderr.write(`${r1.step(`If it does not, paste ${saved} as your first message.`)}\n`);
+          process.stderr.write(`${r1.act("Say anything to begin — the protocol runs before it answers you.")}\n`);
+          if (saved) process.stderr.write(`${r1.act(`If it does not, paste ${saved} as your first message.`)}\n`);
         } else {
           process.stderr.write(`${r1.step(`gov has no instructions file for ${agent}, so nothing governs its session yet.`)}\n`);
-          process.stderr.write(`${r1.step("Paste this as your first message — it runs the session-start protocol:")}\n\n`);
+          process.stderr.write(`${r1.act("Paste this as your first message — it runs the session-start protocol:")}\n\n`);
           process.stderr.write(`${s.promptToPaste}\n\n`);
           if (saved) process.stderr.write(`${r1.step(`Saved to ${saved} — ${agent} may be able to read it directly.`)}\n`);
         }
@@ -2125,7 +2125,7 @@ export async function runAgentInstall(argv: readonly string[]): Promise<number> 
   if (!plan.ok) { process.stdout.write(`  ${plan.message}\n`); return 1; }
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(q, res));
+  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
   try {
     return await performAgentInstallReal(plan, askFns(rl, prompt)) ? 0 : 1;
   } finally { rl.close(); }
@@ -2251,7 +2251,7 @@ export async function runRulesPropose(argv: readonly string[]): Promise<number> 
   if (typeof at === "number") return at;
   const git = (repo: string, args: readonly string[]) => tryRun("git", ["-C", repo, ...args]) ?? null;
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(q, res));
+  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
   try {
     const ask = askFns(rl, prompt);
     const r = await rulesPropose({
@@ -2603,7 +2603,7 @@ export async function runWork(argv: readonly string[]): Promise<number> {
   const interactive = process.stdin.isTTY === true;
   // Prompts and progress go to STDERR; stdout is reserved for `--print-prompt`'s single line.
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(q, res));
+  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
   try {
     return await runWorkFlow(
       { ...deps, prompt, print: (l) => process.stderr.write(`${l}\n`), color: stderrColor(), ask: askFns(rl, prompt) },

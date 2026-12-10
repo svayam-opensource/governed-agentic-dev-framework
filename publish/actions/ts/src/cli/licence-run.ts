@@ -5,6 +5,7 @@
  * call (the registry token), npm, and where the module is installed. The ONLY data that leaves the machine here is the
  * personal key, to the licence service, to get a registry token (spec 02 I02.3: lease traffic).
  */
+import { askLine } from "./format.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -124,7 +125,7 @@ export async function runLicence(argv: readonly string[], loadModule: ModuleLoad
       }
       const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
       try {
-        const ask = askFns(rl, (q) => new Promise((res) => rl.question(q, res)));
+        const ask = askFns(rl, (q) => new Promise((res) => rl.question(askLine(q), res)));
         return (await ask.secret("Personal key (hidden): ")).trim() || null;
       } finally { rl.close(); }
     },

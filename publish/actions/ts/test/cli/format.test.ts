@@ -6,6 +6,7 @@
  */
 import { expect } from "chai";
 import { useColor, paint, reporter, wrap } from "../../src/cli/format.js";
+import { actLine } from "../../src/cli/format.js";
 
 const ARROW = "\u2192", TICK = "\u2713", CROSS = "\u2717";
 const CYAN = "\u001b[36m", GREEN = "\u001b[32m", RED = "\u001b[31m", RESET = "\u001b[0m";
@@ -96,5 +97,22 @@ describe("gov-work — wrap", () => {
   it("collapses whitespace rather than emitting empty lines", () => {
     expect(wrap("  a   b  ")).to.deep.equal(["  a b"]);
     expect(wrap("")).to.deep.equal([]);
+  });
+});
+
+/**
+ * YOU DO THIS NOW (PRJ-121 F233, ruled 2026-12-10): lines asking the person to act are blue with a blue ▶, commands
+ * bold — the IBM Bob installer's style — and plain without colour.
+ */
+describe("act-now lines (F233)", () => {
+  it("blue ▶ and blue text, `commands` bold, indentation kept", () => {
+    expect(actLine("  Run `gov work` now", true)).to.equal("  \u001b[34m\u25b6 Run \u001b[1mgov work\u001b[0m\u001b[34m now\u001b[0m");
+  });
+  it("no colour: the words only — no marks, no codes, backticks kept as typed", () => {
+    expect(actLine("  Choose [1/2] : ", false)).to.equal("  Choose [1/2] : ");
+  });
+  it("the reporter's act line is indented like its other lines", () => {
+    expect(reporter(false).act("Say anything to begin")).to.equal("  Say anything to begin");
+    expect(reporter(true).act("x")).to.equal("  \u001b[34m\u25b6 x\u001b[0m");
   });
 });

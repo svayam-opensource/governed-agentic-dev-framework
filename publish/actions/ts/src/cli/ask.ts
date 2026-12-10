@@ -18,6 +18,7 @@
  * The rule that removes the class: whoever owns the terminal does the asking, and everything
  * that needs to ask BORROWS that owner. Never open a second reader, however carefully.
  */
+import { askLine } from "./format.js";
 import * as readline from "node:readline";
 import { log } from "../log.js";
 
@@ -51,8 +52,10 @@ export function askFns(rl: readline.Interface, prompt: (q: string) => Promise<st
       log("info", "asked", "gov-work:cli:ask", "line", { question: question.trim(), answer: answer.trim() });
       return answer;
     },
-    secret: (question) =>
+    secret: (asked) =>
       new Promise((resolve) => {
+        // Asked in the "you do this now" style (F233); the SHOWN text is what the redraw below must match.
+        const question = askLine(asked);
         // `_writeToOutput` is readline's own hook for exactly this; Node's docs use it for
         // password prompts. Typed as unknown because it is not on the public interface.
         const iface = rl as unknown as { _writeToOutput?: (s: string) => void };
@@ -96,7 +99,7 @@ export function askFns(rl: readline.Interface, prompt: (q: string) => Promise<st
           iface._writeToOutput = original;
           // LENGTH, NEVER THE VALUE (no secret in a log, ever). "did anything arrive, and roughly how
           // much" is the whole diagnostic value of a secret prompt; the secret itself has none.
-          log("info", "asked (hidden)", "gov-work:cli:ask", "secret", { question: question.trim(), chars: answer.trim().length });
+          log("info", "asked (hidden)", "gov-work:cli:ask", "secret", { question: asked.trim(), chars: answer.trim().length });
           // The typed newline was swallowed with the rest, so the next line starts on its own.
           rl.write("\n");
           resolve(answer.trim());
