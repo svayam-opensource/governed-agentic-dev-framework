@@ -54,7 +54,8 @@ function bash(b: Box, script: string, npmPrefix = path.dirname(b.npmBin)) {
   return r;
 }
 
-describe("install.sh never writes a wrapper that runs itself (PRJ-121 F230)", () => {
+// install.sh is the POSIX installer (Windows runs install.ps1), so its functions are run in bash off Windows only.
+(process.platform === "win32" ? describe.skip : describe)("install.sh never writes a wrapper that runs itself (PRJ-121 F230)", () => {
   it("finds the gov npm installed, not the wrapper the last install left first on PATH", () => {
     const b = box();
     // The last install's (good) wrapper — the very thing `command -v gov` used to answer with.
@@ -91,7 +92,9 @@ describe("install.sh never writes a wrapper that runs itself (PRJ-121 F230)", ()
     expect(bash(b, `write_wrapper "${b.localBin}" ""`).status, "no target").to.not.equal(0);
     expect(fs.readFileSync(path.join(b.localBin, "gov"), "utf8")).to.equal(before);
   });
+});
 
+describe("install.sh: the install step asks for the real gov (PRJ-121 F230)", () => {
   it("the install step asks real_gov_bin, never `command -v gov`", () => {
     const code = sh.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
     expect(code).to.not.match(/command -v gov\b/);

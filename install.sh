@@ -218,6 +218,8 @@ profile_file() {
 }
 
 MARKER="# added by the gov installer"
+# A file this installer wrote (it carries MARKER) — a wrapper, never the gov it should point at.
+is_installer_wrapper() { [ -f "$1" ] && grep -qF "$MARKER" "$1" 2>/dev/null; }
 
 # Is this directory ALREADY on the running shell's PATH?
 on_path() { case ":$PATH:" in *":$1:"*) return 0 ;; *) return 1 ;; esac; }
@@ -298,9 +300,6 @@ write_wrapper() {
   fi
   return 0
 }
-
-# A file this installer wrote (it carries MARKER) — a wrapper, never the gov it should point at.
-is_installer_wrapper() { [ -f "$1" ] && grep -qF "$MARKER" "$1" 2>/dev/null; }
 
 # THE gov npm just installed — never a wrapper (PRJ-121 F230, Policy Owner ruling 2026-12-10).
 # `command -v gov` is the wrong question on a machine installed before: ~/.local/bin comes first
