@@ -70,9 +70,14 @@ describe("install output vocabulary: install.sh and install.ps1 use the same mar
     const step = ps1Fn("Step");
     expect(step, "function Step").to.include("`n");
     expect(step).not.to.match(/==>|\[|\]\s*\$m/);
-    for (const phase of ["Checking what you already have", "Installing Node", "Installing the governance client", "gov doctor"]) {
+    for (const phase of ["gov doctor"]) {
       expect(sh, `install.sh phase ${phase}`).to.include(`step "${phase}`);
       expect(ps1, `install.ps1 phase ${phase}`).to.include(`Step "${phase}`);
+    }
+    // F239: steps 1 and 2 are `Step N — action` headings, the same words on both doors.
+    for (const [n, text] of [["1", "Install Node"], ["2", "Install gov, the governance client"]] as const) {
+      expect(sh, `install.sh step ${n}`).to.include(`step_head ${n} "${text}`);
+      expect(ps1, `install.ps1 step ${n}`).to.include(`Step-Head ${n} "${text}`);
     }
   });
 
