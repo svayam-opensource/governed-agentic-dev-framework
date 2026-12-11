@@ -71,6 +71,9 @@ drive "$(conv <<'C'
 # agent that is not here is offered the install.
 > Choose \[1\]
 < 1
+# F237: the agent has two ways (terminal, and its IDE or VS Code) — Enter takes the terminal.
+> Choose how \[1/2\]
+<
 > Install IBM Bob now
 < y
 # D1 (2026-10-13): IBM's script is UNPINNED like Cursor's — gov shows its URL and sha256 and asks.

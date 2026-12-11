@@ -1747,6 +1747,14 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
       const cli = vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME);
       return Boolean(cli && vscodeHasExt(cli, id));
     },
+    // F237: a vendor's download page, only after the person's yes. The platform's own opener; the caller prints the
+    // address either way.
+    openPage: (url: string) => {
+      const [cmd, args] = process.platform === "darwin" ? ["open", [url]] as const
+        : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] as const
+          : ["xdg-open", [url]] as const;
+      return okProcess(cmd, args, { pgm: "gov-work:cli:main", fn: "openPage" });
+    },
     // Only ever called after the person's yes (work-flow.ts `ready`).
     addVscodeExtension: (id: string) => {
       const cli = vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME);

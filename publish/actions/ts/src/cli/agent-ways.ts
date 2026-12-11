@@ -34,6 +34,8 @@ export interface AgentWay {
   readonly url?: string;
   /** For a VS Code way: the extension gov makes sure is there before opening VS Code. */
   readonly extensionId?: string;
+  /** The command that shows it is here — checked again after the person installs it from `url` (F237). */
+  readonly cmd?: string;
 }
 
 /** What gov knows about VS Code on this machine: its command (on PATH or inside the app), or null when absent. */
@@ -101,13 +103,13 @@ export function waysOf(agent: AgentCandidate, hasTool: (cmd: string) => boolean,
       const cmd = v.cmd ?? agent.cmd;
       const install = v.install ?? agent.install;
       ways.push({
-        kind: agent.id, label: v.label,
+        kind: agent.id, label: v.label, cmd,
         state: hasTool(cmd) ? "installed" : canInstall(install) ? "installable" : "manual",
         ...(install?.url ? { url: install.url } : {}),
       });
     } else if (v.kind === "editor" && v.cmd) {
       ways.push({
-        kind: agent.id === "cursor" ? "cursor-gui" : `${agent.id}@editor`, label: v.label,
+        kind: agent.id === "cursor" ? "cursor-gui" : `${agent.id}@editor`, label: v.label, cmd: v.cmd,
         state: hasTool(v.cmd) ? "installed" : "manual",
         ...(v.install?.url ? { url: v.install.url } : {}),
       });
