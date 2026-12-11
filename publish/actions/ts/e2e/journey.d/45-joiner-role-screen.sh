@@ -13,12 +13,12 @@ drive "$(conv <<C
 > Q2 - What is the name of your org
 < acme-gov
 ~ 120
-> Install complete
+> Install is now finished
 > start work now
 < n
 C
 )" gov
 
-saw "step 8 is the joiner's" "Bring in your organization's governance repository (joiners)"
+saw "the steps listed are the joiner's" "Joining — 1 more step"
 never "not the founder's five sub-steps" "Create the governance repository at"
 never "and not the agent-approval step, which is not theirs to make" "Choose which AI agents this organization allows"

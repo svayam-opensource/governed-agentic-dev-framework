@@ -77,6 +77,11 @@ export interface InterviewIo {
   readonly checkRepoName?: (org: string, repo: string) => readonly string[] | null;
   /** Ask the agent-approval question (Q3). Absent = do not ask; the caller asks elsewhere. */
   readonly selectAgents?: boolean;
+  /**
+   * F239: the interview crosses a step boundary — `agents` just before Q3, `create` just before the values read back.
+   * The caller prints the `Step N — action` headings; the interview only says where they fall.
+   */
+  readonly onStep?: (at: "agents" | "create") => void;
   readonly color?: boolean;
   /**
    * The terminal Q3's picker may take for arrow keys (F158, ruling Q12 A). Absent = the numbered form, which is
@@ -229,14 +234,12 @@ export function settledSummary(values: readonly SettledValue[]): readonly string
   const w = Math.max(...values.map((v) => v.what.length));
   return [
     "",
-    "================================================================",
     "  These are the values your new governance repo will be set up with:",
     "",
     ...values.map((v) => `  ${v.what.padEnd(w)}  ${v.value || "(none)"}   (${v.asked ? "your answer" : "default"} · ${v.file})`),
     "",
     "  Any of these can be changed later by a pull request to the file named beside it",
     "  (org-config.yaml or policies/governance.yaml).",
-    "================================================================",
   ];
 }
 
@@ -314,6 +317,7 @@ export async function askOrgInterview(io: InterviewIo): Promise<InterviewResult 
   // through the one shared picker (F158, ruling Q12 A). The only answer that is a POLICY rather than a fact.
   let agents: readonly ApprovedAgent[] | undefined;
   if (io.selectAgents) {
+    io.onStep?.("agents");
     io.print("");
     io.print(`Q3 - ${DEFAULT_AGENT_QUESTION}`);
     const picked = await askAgentSelection({
@@ -326,6 +330,7 @@ export async function askOrgInterview(io: InterviewIo): Promise<InterviewResult 
     agents = picked;
   }
 
+  io.onStep?.("create");
   for (const l of settledSummary([
     { what: "GitHub organization", value: org, asked: true, file: "org-config.yaml" },
     { what: "Organization identifier", value: a.orgSlug, asked: true, file: "org-config.yaml" },

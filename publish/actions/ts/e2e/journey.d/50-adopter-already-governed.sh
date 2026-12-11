@@ -20,7 +20,7 @@ drive "$(conv <<'C'
 ~ 120
 > Join acme/acme-gov now
 < Y
-> Install complete
+> Install is now finished
 > start work now
 < n
 C
@@ -33,5 +33,5 @@ never "#197 — never a shell command that lands the clone where gov does not lo
 never "and the questions only a CREATOR could answer are never reached" "Q2 - What would you like the identifier"
 saw "it joins instead" "Joining acme."
 exists "and the workspace is where every other tool expects it" "$HOME/.gov/acme/gov_repo/org-config.yaml"
-saw "the run ends as a JOINER, because that is what happened" "Install complete — for JOINERS"
+saw "the run ends as a JOINER, because that is what happened" "If a rule gets in your way, propose a change"
 gh_never "nothing was created in the org" "repo create"
