@@ -89,7 +89,7 @@ const REACH: Record<string, () => void> = {
   },
   "walker gov": () => {
     // Bare gov on a set-up machine is the menu, and its first action is Work — in every context.
-    for (const mode of MODES) expect(formatMainMenu({ mode }).join("\n"), mode).to.match(/\(1\) Work/);
+    for (const mode of MODES) expect(formatMainMenu({ mode }).join("\n"), mode).to.match(/ 1\) Work/);
   },
   "walker gov work": () => {
     // `gov work` is the menu's Work action, and the adoption's last screen and the declined offer both say so.

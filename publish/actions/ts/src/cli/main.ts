@@ -2822,7 +2822,7 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       return 1;
     }
     if (sub === "path") { process.stdout.write(`${loaded.file}\n`); return 0; }
-    if (sub === "list") { for (const l of formatPreferences(loaded.prefs, loaded.file)) process.stdout.write(`${l}\n`); return 0; }
+    if (sub === "list") { for (const l of formatPreferences(loaded.prefs, loaded.file, stdoutColor())) process.stdout.write(`${l}\n`); return 0; }
 
     const key = parsed.positionals[1];
     const spec = key ? specFor(key) : undefined;
@@ -2834,14 +2834,14 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       }
       if (sub === "reset") {
         savePreference(loaded.file, loaded.prefs, key, undefined);
-        process.stdout.write(`  ${key} → ${String(spec.def ?? "—")}  (gov's default)\n`);
+        process.stdout.write(`  ${paint("✓", "mark", stdoutColor())} ${key} = ${String(spec.def ?? "—")}  (gov's default)\n`);
         return 0;
       }
       const typed = parsed.positionals.slice(2).join(" ");
       const got = coerce(spec, typed);
       if ("error" in got) { process.stderr.write(`gov preferences: ${got.error}\n`); return 2; }
       savePreference(loaded.file, loaded.prefs, key, got.value);
-      process.stdout.write(`  ${key} → ${String(got.value ?? "—")}  (yours)\n`);
+      process.stdout.write(`  ${paint("✓", "mark", stdoutColor())} ${key} = ${String(got.value ?? "—")}  (yours)\n`);
       return 0;
     }
     process.stderr.write(`gov preferences: unknown subcommand '${sub}' — list · set · reset · path\n`);
