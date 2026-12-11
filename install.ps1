@@ -54,11 +54,13 @@ function Write-Mark ($mark, $color, $m) { Write-Host '  ' -NoNewline; Paint $mar
 
 function Say  ($m) { Write-Host $m }
 # A NAMED PHASE, set off by blank lines -- no prefix mark.
-function Step ($m) { if ($UseColor) { Write-Host "`n$m`n" -ForegroundColor White } else { Write-Host "`n$m`n" } }
-function Info ($m) { Write-Mark $Mark.Info 'Cyan' $m }
-function Ok   ($m) { Write-Mark $Mark.Ok 'Green' $m }
+# TWO COLOURS (PRJ-121 F239, 2026-12-11): gov's own voice in orange, a question to the person in cyan. A console
+# has no orange among its 16 colours; DarkYellow is the nearest, and it is what every orange line here uses.
+function Step ($m) { if ($UseColor) { Write-Host "`n$m`n" -ForegroundColor DarkYellow } else { Write-Host "`n$m`n" } }
+function Info ($m) { Write-Mark $Mark.Info $null $m }
+function Ok   ($m) { Write-Mark $Mark.Ok 'DarkYellow' $m }
 function Skip ($m) { Write-Mark $Mark.Skip 'DarkGray' "$m (already present)" }
-function Warn ($m) { Write-Mark $Mark.Warn 'Yellow' $m }
+function Warn ($m) { Write-Mark $Mark.Warn 'DarkYellow' $m }
 function Die  ($m) { Write-Host ''; Paint 'error:' 'Red'; Write-Host " $m"; exit 1 }
 
 function Get-Arch {

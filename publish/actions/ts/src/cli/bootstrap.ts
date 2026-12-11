@@ -180,11 +180,11 @@ export function parseRole(answer: string): FirstRunRole | null {
  */
 export function roleQuestion(color = false): readonly string[] {
   return [
-    paint("Please choose one of the following to continue:", "bold", color),
+    paint("Please choose one of the following to continue:", "ask", color),
     "",
-    `  ${paint("A.", "cyan", color)} I am an ADOPTER \u2014 I want to start using the governance framework for my organization.`,
-    `  ${paint("B.", "cyan", color)} I am a JOINER \u2014 my organization already uses it, and I want to start working under it.`,
-    `  ${paint("C.", "cyan", color)} I am not sure. Explain this to me before I decide.`,
+    `  ${paint("A.", "ask", color)} I am an ADOPTER \u2014 I want to start using the governance framework for my organization.`,
+    `  ${paint("B.", "ask", color)} I am a JOINER \u2014 my organization already uses it, and I want to start working under it.`,
+    `  ${paint("C.", "ask", color)} I am not sure. Explain this to me before I decide.`,
     "",
   ];
 }
@@ -252,7 +252,7 @@ export function alreadyGovernedNotice(org: string, repos: readonly string[], col
   const lines: string[] = [
     "",
     rule,
-    `  ${paint(`${org} is already governed`, "bold", color)}`,
+    `  ${paint(`${org} is already governed`, "head", color)}`,
     rule,
     "",
   ];
@@ -504,7 +504,7 @@ async function foundNewOrg(io: FirstRunIo): Promise<number> {
   // question left a repository behind that `gh` cannot delete. The interview now runs
   // to completion first; until its last answer, quitting costs nothing.
   io.print("");
-  for (const line of INTERVIEW_HEADER) io.print(paint(line, "bold", io.color ?? false));
+  for (const line of INTERVIEW_HEADER) io.print(paint(line, "head", io.color ?? false));
 
   // The probe's verdict has to escape the callback, which can only say stop/continue.
   let divertedTo: number | null = null;
@@ -620,9 +620,9 @@ async function offerTheReview(io: FirstRunIo, role: AdoptionRole, agent?: string
   // contradicts the answer given two screens earlier.
   const question = role === "adopter"
     ? agentsOff
-      ? "  " + paint("Would you like to open your new governance project and review its policies now?", "bold", io.color ?? false) + " [Y/n]: "
-      : "  " + paint("Would you like to review your governance policies now, with gov and your agent?", "bold", io.color ?? false) + " [Y/n]: "
-    : "  " + paint("Would you like to start work now? gov will list the projects you are assigned to.", "bold", io.color ?? false) + " [Y/n]: ";
+      ? "  " + paint("Would you like to open your new governance project and review its policies now?", "ask", io.color ?? false) + " [Y/n]: "
+      : "  " + paint("Would you like to review your governance policies now, with gov and your agent?", "ask", io.color ?? false) + " [Y/n]: "
+    : "  " + paint("Would you like to start work now? gov will list the projects you are assigned to.", "ask", io.color ?? false) + " [Y/n]: ";
   io.print("");
   const yes = (await io.prompt(question, "Y")).trim().toLowerCase();
   if (yes.startsWith("n")) {
@@ -653,7 +653,7 @@ async function offerTheReview(io: FirstRunIo, role: AdoptionRole, agent?: string
 async function offerTheUpgrade(io: FirstRunIo, home: string, owner: PolicyOwnerFacts): Promise<number> {
   if (!owner.isYou || !io.openUpgradePr) return 0;
   io.print("");
-  const yes = (await io.prompt(`  ${paint("Open the upgrade pull request now (gov upgrade --pr)?", "bold", io.color ?? false)} [Y/n]: `, "Y")).trim().toLowerCase();
+  const yes = (await io.prompt(`  ${paint("Open the upgrade pull request now (gov upgrade --pr)?", "ask", io.color ?? false)} [Y/n]: `, "Y")).trim().toLowerCase();
   if (yes.startsWith("n")) {
     io.print("");
     io.print(`  Nothing opened. When you are ready:  cd ${home} && gov upgrade --pr`);
@@ -687,7 +687,7 @@ async function joinInsteadOfAdopting(io: FirstRunIo, org: string, repos: readonl
     chosen = pick;
   }
 
-  const consent = (await io.prompt(`  ${paint(`Join ${chosen} now?`, "bold", io.color ?? false)} [Y/n]: `, "Y")).trim().toLowerCase();
+  const consent = (await io.prompt(`  ${paint(`Join ${chosen} now?`, "ask", io.color ?? false)} [Y/n]: `, "Y")).trim().toLowerCase();
   if (consent.startsWith("n")) {
     io.print("");
     io.print("  Nothing created, and nothing changed on this machine.");
@@ -714,7 +714,7 @@ async function cloneAndRegister(io: FirstRunIo): Promise<number> {
   // find it: GitHub knows which organizations this account belongs to, and #197's probe knows
   // which repository inside one is the governance repo. Two answers, usually a number each.
   io.print("");
-  for (const line of JOIN_HEADER) io.print(paint(line, "bold", io.color ?? false));
+  for (const line of JOIN_HEADER) io.print(paint(line, "head", io.color ?? false));
 
   let picked;
   try {

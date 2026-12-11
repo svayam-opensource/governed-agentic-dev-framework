@@ -116,7 +116,7 @@ export function defaultAgentHelp(): readonly string[] {
 export function addMoreLines(color = false): readonly string[] {
   return [
     "",
-    `  ${paint(MORE_AGENTS_QUESTION, "bold", color)}`,
+    `  ${paint(MORE_AGENTS_QUESTION, "ask", color)}`,
     "  Choose any number of them, or none, to finish AI agent selection.",
   ];
 }

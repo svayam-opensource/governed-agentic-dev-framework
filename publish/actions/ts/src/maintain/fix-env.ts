@@ -404,13 +404,13 @@ export function formatPlanNarrative(plan: FixPlan, color = false): string[] {
     // will be run about it. Bold marks them as headings, and the words say it without the
     // bold (#204). The COMMANDS stay plain: a command is quoted text, and colouring it would
     // suggest gov is asserting something about it rather than showing it.
-    lines.push(paint("gov has checked this machine and found the following missing:", "bold", color));
+    lines.push(paint("gov has checked this machine and found the following missing:", "head", color));
     lines.push("");
     plan.steps.forEach((s, i) => {
       lines.push(`  ${i + 1}. ${s.why}`);
     });
     lines.push("");
-    lines.push(paint("To put that right, gov will run:", "bold", color));
+    lines.push(paint("To put that right, gov will run:", "head", color));
     lines.push("");
     plan.steps.forEach((s, i) => {
       lines.push(`  ${i + 1}. ${renderCommand(s)}`);
@@ -418,7 +418,7 @@ export function formatPlanNarrative(plan: FixPlan, color = false): string[] {
   }
   if (plan.manual.length) {
     lines.push("");
-    lines.push(paint("Needs your attention (no command can do these for you):", "bold", color));
+    lines.push(paint("Needs your attention (no command can do these for you):", "head", color));
     for (const m of plan.manual) lines.push(`  \u00b7 ${m}`);
   }
   return lines;

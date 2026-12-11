@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Svayam Infoware Pvt. Ltd.
 import { expect } from "chai";
 import { harnessAtDefault } from "../helpers/harness-at-default.js";
-import { unstartedPage, myProjects, seedableBoards, workspaceState, NOT_STARTED, runWorkFlow, agentLaunchSpec, agentKindFromFlag, sessionStartPrompt, ensureRootProtocol, startSession, projectFromPath, matchProjects, resolveAgent, unauthorizedAgentLines, type WorkFlowDeps } from "../../src/cli/work-flow.js";
+import { unstartedPage, myProjects, seedableBoards, workspaceState, NOT_STARTED, runWorkFlow, agentLaunchSpec, agentKindFromFlag, sessionStartPrompt, ensureRootProtocol, startSession, projectFromPath, matchProjects, resolveAgent, unauthorizedAgentLines, machineLabel, type WorkFlowDeps } from "../../src/cli/work-flow.js";
 import { harnessFileFor } from "../../src/cli/agent-catalog.js";
 import { AGENT_CATALOG } from "../../src/cli/agent-catalog.js";
 import type { Projects } from "../../src/lifecycle/project-list.js";
@@ -1341,6 +1341,35 @@ describe("gov-work — the agent picker lists every approved agent (2026-10-08)"
     await runWorkFlow({ ...d, prompt: async (q: string) => (/Open its download page\?/.test(q) ? "n" : ask(q)) });
     expect(opened).to.deep.equal([]);
     expect(launched.map(([a]) => a)).to.deep.equal(["ibm-bob"]);
+  });
+
+  it("F238: the page cannot open here (SSH) — the address is printed with which download is this machine's", async () => {
+    const { deps: d, out } = geneva({
+      approvedAgents: () => [{ id: "ibm-bob", default: true }], ways: ["2"],
+      openPage: () => false, machine: "Linux arm64",
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => (/Open its download page\?/.test(q) ? "y" : ask(q)) });
+    const text = out.join("\n");
+    expect(text).to.contain("Open this page in your browser: https://bob.ibm.com/download");
+    expect(text).to.contain("Choose the Linux arm64 download — that is this machine.");
+  });
+
+  it("F238: a page that opened here needs no hint — the browser is on this machine", async () => {
+    const { deps: d, out } = geneva({
+      approvedAgents: () => [{ id: "ibm-bob", default: true }], ways: ["2"],
+      openPage: () => true, machine: "Linux arm64",
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => (/Open its download page\?/.test(q) ? "y" : ask(q)) });
+    expect(out.join("\n")).to.not.contain("that is this machine");
+  });
+
+  it("F238: machineLabel names the system the way download pages do", () => {
+    expect(machineLabel("darwin", "arm64")).to.equal("macOS arm64");
+    expect(machineLabel("linux", "x64")).to.equal("Linux x64");
+    expect(machineLabel("win32", "arm64")).to.equal("Windows arm64");
+    expect(machineLabel("freebsd", "x64")).to.equal("freebsd x64");
   });
 
   it("F234: the VS Code link carries the whole protocol, URL-encoded, and an extension without a link still pastes", () => {

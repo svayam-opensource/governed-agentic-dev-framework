@@ -142,7 +142,7 @@ export function renderChecklist(items: readonly ChecklistItem[], color = false):
   const width = Math.max(...items.map((i) => i.n.length));
   return items.map((i) => {
     const num = `${i.n}.`.padEnd(width + 1);
-    const box = i.done ? `[${paint("\u2713", "green", color)}]` : "[ ]";
+    const box = i.done ? `[${paint("\u2713", "mark", color)}]` : "[ ]";
     return `  ${i.sub ? "   " : ""}${num} ${box} ${i.done ? paint(i.text, "dim", color) : i.text}`;
   });
 }
@@ -154,7 +154,7 @@ export function checklistPreamble(color = false): readonly string[] {
   return [
     "",
     RULE,
-    `  ${paint("What to expect", "bold", color)}`,
+    `  ${paint("What to expect", "head", color)}`,
     RULE,
     "  · Nothing is installed or changed without being shown to you first.",
     "  · Each step reports as it completes, so you always know how far along you are.",
@@ -173,13 +173,13 @@ export function checklistPreamble(color = false): readonly string[] {
  */
 export function stepBanner(item: ChecklistItem, color = false): readonly string[] {
   phase(`step-${item.n}`, "gov-work:cli:checklist", { text: item.text });
-  return ["", "", RULE, paint(`===> ${item.n}. ${item.text}`, "bold", color), ""];
+  return ["", "", RULE, paint(`===> ${item.n}. ${item.text}`, "head", color), ""];
 }
 
 /** The line that closes it — and its `step-<n>-done` marker, for the same reason as the banner's. */
 export function stepDone(item: ChecklistItem, ok = true, color = false): string {
   phase(`step-${item.n}-done`, "gov-work:cli:checklist", { ok });
-  return `===> ${item.n}. [${ok ? paint("\u2713", "green", color) : " "}] ${item.text}`;
+  return `===> ${item.n}. [${ok ? paint("\u2713", "mark", color) : " "}] ${item.text}`;
 }
 
 /**
@@ -197,7 +197,7 @@ export function statusSoFar(items: readonly ChecklistItem[], color = false): rea
     RULE,
     `  ${paint(remaining
       ? `Where things stand \u2014 ${remaining} step(s) still to go`
-      : "Where things stand \u2014 everything on this machine is done", "bold", color)}`,
+      : "Where things stand \u2014 everything on this machine is done", "head", color)}`,
     RULE,
     ...renderChecklist(items, color),
     "",
@@ -212,7 +212,7 @@ export function finalStatus(items: readonly ChecklistItem[], color = false): rea
   return [
     "",
     RULE,
-    `  ${paint("Final status \u2014 worth a screenshot. These paths are also in your org-config.yaml.", "bold", color)}`,
+    `  ${paint("Final status \u2014 worth a screenshot. These paths are also in your org-config.yaml.", "head", color)}`,
     RULE,
     ...renderChecklist(items, color),
     "",

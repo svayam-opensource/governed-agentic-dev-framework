@@ -39,7 +39,7 @@ import { vscodeCli } from "./agent-ways.js";
 /** Is `id` among VS Code's extensions? Read with VS Code's own command; unreadable → no. */
 const vscodeHasExt = (cli: string, id: string): boolean =>
   (tryRunProcess(cli, ["--list-extensions"]) ?? "").split(/\r?\n/).some((l) => l.trim().toLowerCase() === id.toLowerCase());
-import { runWorkFlow, myProjects, agentLaunchSpec, helpTextOf, projectFromPath, kickoffPrompt, HEADLESS_EXEC, type AgentKind } from "./work-flow.js";
+import { runWorkFlow, myProjects, agentLaunchSpec, helpTextOf, machineLabel, projectFromPath, kickoffPrompt, HEADLESS_EXEC, type AgentKind } from "./work-flow.js";
 import { autorunCommand } from "../autorun/command.js";
 import { recordStamp } from "../autorun/record.js";
 import { verifyAgentContext } from "../lifecycle/root-protocol.js";
@@ -1755,6 +1755,7 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
           : ["xdg-open", [url]] as const;
       return okProcess(cmd, args, { pgm: "gov-work:cli:main", fn: "openPage" });
     },
+    machine: machineLabel(process.platform, process.arch),
     // Only ever called after the person's yes (work-flow.ts `ready`).
     addVscodeExtension: (id: string) => {
       const cli = vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME);

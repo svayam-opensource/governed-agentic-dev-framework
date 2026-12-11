@@ -194,7 +194,7 @@ describe("gov-work — a probe must not be disabled by a stale capture (#186)", 
  */
 describe("gov-work — the checklist in colour (#204)", () => {
   // eslint-disable-next-line no-control-regex
-  const strip = (s: string): string => s.replace(/\u001b\[\d+m/g, "");
+  const strip = (s: string): string => s.replace(/\u001b\[[0-9;]*m/g, "");
   const items = checklist({ ...BARE, gitPresent: true });
 
   it("stripping the codes gives back exactly the plain render", () => {

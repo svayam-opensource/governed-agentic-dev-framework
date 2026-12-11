@@ -567,7 +567,7 @@ describe("gov-work — first run: the closing screen follows the path actually w
  */
 describe("gov-work — the questions in colour (#204)", () => {
   // eslint-disable-next-line no-control-regex
-  const strip = (s: string): string => s.replace(/\u001b\[\d+m/g, "");
+  const strip = (s: string): string => s.replace(/\u001b\[[0-9;]*m/g, "");
 
   it("the role question: stripping the codes gives back exactly the plain form", () => {
     expect(roleQuestion(true).map(strip)).to.deep.equal([...roleQuestion(false)]);
@@ -576,7 +576,7 @@ describe("gov-work — the questions in colour (#204)", () => {
 
   it("the LETTER is what is coloured — it is what you have to find and type", () => {
     const coloured = roleQuestion(true);
-    expect(coloured[2], "A. is marked").to.contain("\u001b[36mA.\u001b[0m");
+    expect(coloured[2], "A. is marked").to.contain("\u001b[1;36mA.\u001b[0m");
     expect(coloured[2], "the sentence after it is not").to.contain("I am an ADOPTER");
     expect(strip(coloured[2]!)).to.contain("  A. I am an ADOPTER");
   });
