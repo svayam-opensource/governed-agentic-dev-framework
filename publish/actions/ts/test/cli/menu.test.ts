@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Svayam Infoware Pvt. Ltd.
 import { expect } from "chai";
-import { mainActions, visibleActions, formatMainMenu, formatMenuHeader, formatActionList, resolveTopChoice, contextEnvs, type MenuContext } from "../../src/cli/menu.js";
+import { mainActions, visibleActions, formatMainMenu, formatMenuHeader, formatActionList, formatLevel, resolveTopChoice, contextEnvs, pickPreference, prefChoices, BYE, type MenuContext } from "../../src/cli/menu.js";
+import { specFor } from "../../src/preferences.js";
 
 const CTX: MenuContext = { orgName: "Acme Inc", githubOrg: "Acme", branch: "main", user: "rk", workspaceCount: 2, cliVersion: "1.0.0" };
 
@@ -64,21 +65,21 @@ describe("gov-work — interactive menu (context-scoped)", () => {
 
   it("NONE with orgs registered: Work says choose an org, not set one up", () => {
     const m = formatActionList({ ...CTX, mode: "none", workspaceCount: 2 }).join("\n");
-    expect(m).to.match(/Work.*Choose a working org first/).and.not.match(/gov setup/);
-    expect(formatActionList({ ...CTX, mode: "none", workspaceCount: 0 }).join("\n")).to.match(/Set up a workspace first.*gov setup/);
+    expect(m).to.match(/Work.*choose a working org first/).and.not.match(/gov setup/);
+    expect(formatActionList({ ...CTX, mode: "none", workspaceCount: 0 }).join("\n")).to.match(/set up a workspace first.*gov setup/);
   });
 
   it("the header and the action list are separate — the loop prints the header once", () => {
     const header = formatMenuHeader(CTX).join("\n");
     const list = formatActionList(CTX).join("\n");
-    expect(header).to.contain("▸").and.not.contain("Type a number");
-    expect(list).to.contain("Type a number").and.not.contain("▸");
+    expect(header).to.contain("(gov 1.0.0)").and.not.contain("o) switch org");
+    expect(list).to.contain("o) switch org").and.not.contain("(gov ");
     expect(formatMainMenu(CTX)).to.deep.equal([...formatMenuHeader(CTX), ...formatActionList(CTX)]);
   });
 
   it("no org name → the framework's name once, not doubled", () => {
     const h = formatMenuHeader({ cliVersion: "1.0.0" }).join("\n");
-    expect(h).to.contain("▸ Governed Agentic Development Framework (v1.0.0)");
+    expect(h).to.contain("Governed Agentic Development Framework (gov 1.0.0)");
     expect(h).to.not.contain("Framework — Governed");
   });
 
@@ -102,10 +103,10 @@ describe("gov-work — interactive menu (context-scoped)", () => {
 
   it("renders the banner + context line; Work adapts per mode", () => {
     const m = formatMainMenu(CTX).join("\n");
-    expect(m).to.match(/▸ Acme Inc — Governed Agentic Development Framework \(v1\.0\.0\)/);
+    expect(m).to.match(/Acme Inc — Governed Agentic Development Framework \(gov 1\.0\.0\)/);
     const p = formatMainMenu({ ...CTX, mode: "project", project: "PRJ-43" }).join("\n");
     expect(p).to.match(/Context: PROJECT \(PRJ-43\)/);
-    expect(p).to.match(/Work.*Continue the current project/);
+    expect(p).to.match(/Work.*continue the current project \(PRJ-43\)/);
     expect(formatMainMenu({ ...CTX, mode: "governed" }).join("\n")).to.match(/Context: GOVERNED/);
   });
 
@@ -130,5 +131,65 @@ describe("the menu offers a person their own settings", () => {
   it("display.menuHeader: 'always' redraws the header on every return", () => {
     // The default ("once") is the menu redesign of 361fe04; this is the person's way to have the old behaviour.
     expect(formatMainMenu({ ...CTX, headerEvery: true })).to.deep.equal([...formatMenuHeader(CTX), ...formatActionList(CTX)]);
+  });
+});
+
+
+// PRJ-121 F240 (Policy Owner, 2026-12-11): people install once and use the client every day — the installer's colours,
+// a breadcrumb at every level, the same list shape at the top as below it, and settings asked rather than typed.
+describe("F240 — the gov client's menu", () => {
+  // eslint-disable-next-line no-control-regex
+  const strip = (t: string): string => t.replace(/\u001b\[[0-9;]*m/g, "");
+
+  it("the main menu is a numbered list like every level, not a table", () => {
+    const list = formatActionList({ ...CTX, mode: "governed" });
+    expect(list).to.include("     1) Work     start or continue a project");
+    expect(list).to.include("     2) Admin    this machine and this org");
+    expect(list.join("\n")).to.not.contain("Goes to").and.not.contain("----");
+  });
+
+  it("each level is headed by where you are — Admin › preferences — in orange, and ends with 0) back", () => {
+    const a = visibleActions({ ...CTX, mode: "governed" }).find((x) => x.label === "Admin");
+    const prefs = a && a.kind === "submenu" ? a.commands.find((c) => c.cmd === "preferences") : undefined;
+    const lines = formatLevel(["Admin", "preferences"], prefs!.subs!, true);
+    expect(lines[1]).to.equal("\u001b[1;38;5;208mAdmin › preferences\u001b[0m");
+    expect(lines.map(strip)).to.include("     1) list   every setting, its value, and whether it is yours");
+    expect(lines[lines.length - 1]).to.equal("     0) back");
+  });
+
+  it("the header's title is orange and nothing else in it is coloured but the version (dim)", () => {
+    const h = formatMenuHeader({ ...CTX, mode: "governed" }, true);
+    // eslint-disable-next-line no-control-regex
+    expect(h[1]).to.match(/^\u001b\[1;38;5;208mAcme Inc — Governed/);
+    expect(h[2], "one line: org · user · context").to.equal("  Org: Acme  ·  User: rk  ·  Context: GOVERNED (org home)");
+  });
+
+  it("a setting is chosen by number or name, and its value question offers what it accepts", () => {
+    expect(pickPreference("display.color")?.key).to.equal("display.color");
+    expect(pickPreference("1")?.key).to.equal("work.agent.ask");
+    expect(pickPreference("nope")).to.equal(null);
+    expect(prefChoices(specFor("display.color")!)).to.equal("[auto | always | never]");
+    expect(prefChoices(specFor("work.picker.localFirst")!)).to.equal("[true | false]");
+    expect(prefChoices(specFor("work.picker.pageSize")!)).to.equal("[5–50]");
+  });
+
+  it("set and reset ask for the setting; set also asks for the value", () => {
+    const a = visibleActions({ ...CTX, mode: "governed" }).find((x) => x.label === "Admin");
+    const subs = a && a.kind === "submenu" ? a.commands.find((c) => c.cmd === "preferences")!.subs! : [];
+    const set = subs.find((c) => c.cmd === "set")!; const reset = subs.find((c) => c.cmd === "reset")!;
+    expect([set.subjectKind, set.asksValue, set.argHint]).to.deep.equal(["preference", true, undefined]);
+    expect([reset.subjectKind, reset.asksValue]).to.deep.equal(["preference", undefined]);
+  });
+
+  it("only a command that changes the active org ends the menu", () => {
+    const a = visibleActions({ ...CTX, mode: "governed" }).find((x) => x.label === "Admin");
+    const cmds = a && a.kind === "submenu" ? a.commands : [];
+    const ending = cmds.flatMap((c) => [c, ...(c.subs ?? [])].filter((x) => x.endsMenu).map((x) => x.cmd));
+    expect(ending).to.deep.equal(["use", "remove"]);
+  });
+
+  it("leaving says how to come back, with gov in cyan", () => {
+    expect(BYE(true).join("\n")).to.contain("Bye. Start again any time with:  \u001b[1;36mgov\u001b[0m");
+    expect(BYE().join("\n")).to.contain("Start again any time with:  gov");
   });
 });
