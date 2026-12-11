@@ -343,7 +343,7 @@ function governanceRow(text: string | null): Diagnostic {
 }
 
 const MARK: Record<DiagnosticStatus, string> = { ok: "\u2713", warn: "!", fail: "\u2717" };
-const INK: Record<DiagnosticStatus, Ink> = { ok: "green", warn: "yellow", fail: "red" };
+const INK: Record<DiagnosticStatus, Ink> = { ok: "mark", warn: "mark", fail: "red" };
 
 /**
  * Render a report as printable lines.
@@ -357,7 +357,7 @@ export function formatDoctorReport(report: DoctorReport, color = false): string[
   return [
     ...report.diagnostics.map((x) => `  ${paint(MARK[x.status], INK[x.status], color)} ${x.name}: ${x.detail}`),
     report.ok
-      ? paint("doctor: ok", "green", color)
+      ? paint("doctor: ok", "mark", color)
       : paint("doctor: FAILED \u2014 fix the \u2717 items above", "red", color),
   ];
 }

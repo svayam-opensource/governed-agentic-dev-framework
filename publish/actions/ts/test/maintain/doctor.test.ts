@@ -94,7 +94,7 @@ describe("gov-work — doctor", () => {
 
 describe("gov-work — the doctor report in colour (#204)", () => {
   // eslint-disable-next-line no-control-regex
-  const strip = (s: string): string => s.replace(/\u001b\[\d+m/g, "");
+  const strip = (s: string): string => s.replace(/\u001b\[[0-9;]*m/g, "");
 
   it("stripping the codes gives back exactly the plain report", () => {
     const r = doctor(facts({ gitPresent: false }));

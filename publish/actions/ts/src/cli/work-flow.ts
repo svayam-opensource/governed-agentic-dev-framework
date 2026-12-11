@@ -101,6 +101,12 @@ export interface WorkFlowDeps {
    * it; gov prints the address either way, because it never guesses whether a browser is there.
    */
   readonly openPage?: (url: string) => boolean;
+  /**
+   * This machine as a vendor's download page names it — "Linux arm64" (F238). Said only when the page could NOT be
+   * opened here: the address is then opened somewhere else (over SSH, on the laptop), and a vendor page picks the
+   * build from THAT browser's system, so without this line the person downloads the laptop's build for this machine.
+   */
+  readonly machine?: string;
   /** The environment, for reporting a missing key without ever reading its value. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -1532,6 +1538,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
       if (/^n(o)?$/i.test(open)) return false;
       const opened = deps.openPage?.(way.url) ?? false;
       print(`  ${opened ? "Opened" : "Open this page in your browser"}: ${way.url}`);
+      if (!opened && deps.machine) print(`  Choose the ${deps.machine} download — that is this machine.`);
       await deps.prompt(`  Install ${what}, then press Enter here : `);
       const isHere = way.extensionId ? Boolean(deps.vscodeCli?.()) : Boolean(way.cmd && deps.hasTool?.(way.cmd));
       if (!isHere) { print(`  ${what} is still not found here.`); return false; }
@@ -1740,4 +1747,13 @@ export function seedConsent(projectId: string): SeedConsent {
     text: `'${projectId}' has not been started by anyone yet. Starting it is visible to your whole organization: it creates branches and an anchor issue, and assigns you.`,
     confirm: "Start it now",
   };
+}
+
+/**
+ * This machine as download pages name it (F238): "macOS arm64", "Linux x64", "Windows arm64". Node's own names for
+ * the system are not what a vendor's page shows, and an unknown one is passed through rather than guessed.
+ */
+export function machineLabel(platform: string, arch: string): string {
+  const os = ({ darwin: "macOS", linux: "Linux", win32: "Windows" } as Record<string, string>)[platform] ?? platform;
+  return `${os} ${arch}`;
 }

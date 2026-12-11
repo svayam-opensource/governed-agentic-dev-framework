@@ -39,7 +39,7 @@ export function adopterNextSteps(f: NextStepsFacts, color = false): readonly str
   return [
     "",
     RULE,
-    `  ${paint("Install complete \u2014 for ADOPTERS", "bold", color)}`,
+    `  ${paint("Install complete \u2014 for ADOPTERS", "head", color)}`,
     RULE,
     "",
     "Governance is installed and ready.",
@@ -122,7 +122,7 @@ export function joinerNextSteps(f: NextStepsFacts, color = false, facts: JoinerS
   return [
     "",
     RULE,
-    `  ${paint("Install complete \u2014 for JOINERS", "bold", color)}`,
+    `  ${paint("Install complete \u2014 for JOINERS", "head", color)}`,
     RULE,
     "",
     "You are set up, and there is nothing for you to configure.",

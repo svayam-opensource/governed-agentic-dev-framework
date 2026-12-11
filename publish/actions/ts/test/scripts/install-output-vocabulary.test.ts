@@ -16,9 +16,10 @@ const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const sh = readFileSync(`${root}install.sh`, "utf8");
 const ps1 = readFileSync(`${root}install.ps1`, "utf8");
 
-// install.sh: `info() { printf '  %s→%s %s\n' …` — the character between the colour codes is the mark.
+// install.sh: `info() { printf '  %s→%s %s\n' …` — the character between the colour codes is the mark. Since F239
+// the arrow is uncoloured (`printf '  → %s\n'`), so the codes around it are optional.
 function shMark(fn: string): string {
-  const m = new RegExp(`^${fn}\\(\\)\\s*\\{\\s*printf '  %s(.)%s`, "mu").exec(sh);
+  const m = new RegExp(`^${fn}\\(\\)\\s*\\{\\s*printf '  (?:%s)?(.)(?:%s)?`, "mu").exec(sh);
   if (!m) throw new Error(`install.sh has no ${fn}() helper in the expected shape`);
   return m[1];
 }

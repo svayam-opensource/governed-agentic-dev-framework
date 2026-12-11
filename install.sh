@@ -74,12 +74,16 @@ GOV_NODE_TARBALL="${GOV_NODE_TARBALL:-}"
 GOV_INSTALL_URL="${GOV_INSTALL_URL:-https://raw.githubusercontent.com/svayam-opensource/governed-agentic-dev-framework/main/install.sh}"
 
 # ── output ────────────────────────────────────────────────────────────────────
+# TWO COLOURS (PRJ-121 F239, Policy Owner ruling 2026-12-11). Orange for gov's own voice — step headings, the
+# ✓ · ! marks, the ending; cyan ONLY for a question or instruction to the person (▶). Everything else is the
+# terminal's own colour; red is kept for an error. Replaces F233's blue ▶ and the green/cyan/yellow marks.
 # TERM=dumb is the terminal saying what NO_COLOR says on the person's behalf (#204). Both are
 # obeyed; neither is a preference to override.
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
-  B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; YEL=$'\033[33m'; RED=$'\033[31m'; CYA=$'\033[36m'; BLU=$'\033[34m'; RST=$'\033[0m'
+  B=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; RST=$'\033[0m'
+  MARK=$'\033[38;5;208m'; HEAD=$'\033[1;38;5;208m'; ASK=$'\033[1;36m'
 else
-  B=""; DIM=""; GRN=""; YEL=""; RED=""; CYA=""; BLU=""; RST=""
+  B=""; DIM=""; RED=""; RST=""; MARK=""; HEAD=""; ASK=""
 fi
 # Display a path with $HOME shortened to ~. Written as a function because
 # "${p/#$HOME/\~}" keeps the backslash in bash and prints a literal \~.
@@ -89,19 +93,19 @@ say()  { printf '%s\n' "$*"; }
 # enough that the five-minute browser sign-in arrived with nothing before it — which is how
 # the PATH reminder went unread in #186. The blank lines belong to the phase, so no caller
 # has to remember them.
-step() { printf '\n%s%s%s\n\n' "$B" "$*" "$RST"; }
+step() { printf '\n%s%s%s\n\n' "$HEAD" "$*" "$RST"; }
 # TWO MARKS, TWO MEANINGS. The arrow is under way or informational; the tick is a fact that is
 # now true. One mark doing both jobs gave the eye nothing to sort by.
-info() { printf '  %s→%s %s\n' "$CYA" "$RST" "$*"; }
-ok()   { printf '  %s✓%s %s\n' "$GRN" "$RST" "$*"; }
+info() { printf '  → %s\n' "$*"; }
+ok()   { printf '  %s✓%s %s\n' "$MARK" "$RST" "$*"; }
 skip() { printf '  %s·%s %s %s(already present)%s\n' "$DIM" "$RST" "$*" "$DIM" "$RST"; }
-warn() { printf '  %s!%s %s\n' "$YEL" "$RST" "$*"; }
+warn() { printf '  %s!%s %s\n' "$MARK" "$RST" "$*"; }
 die()  { printf '\n%serror:%s %s\n' "$RED" "$RST" "$*" >&2; exit 1; }
-# YOU DO THIS NOW (PRJ-121 F233, Policy Owner ruling 2026-12-10). A line that asks the person to act — answer, run,
-# open — is blue with a blue ▶, so it stands apart from gov's own progress (cyan →). Commands inside it are bold:
-# write them with cmd, which returns to blue afterwards. No colour without a terminal or with NO_COLOR (above).
-act()  { printf '  %s▶ %s%s\n' "$BLU" "$*" "$RST"; }
-cmd()  { printf '%s%s%s%s' "$B" "$1" "$RST" "$BLU"; }
+# YOU DO THIS NOW (PRJ-121 F233; colour per F239 2026-12-11). A line that asks the person to act — answer, run,
+# open — is cyan with a cyan ▶, the only cyan on screen. Commands inside it are bold:
+# write them with cmd, which returns to cyan afterwards. No colour without a terminal or with NO_COLOR (above).
+act()  { printf '  %s▶ %s%s\n' "$ASK" "$*" "$RST"; }
+cmd()  { printf '%s%s%s%s' "$B" "$1" "$RST" "$ASK"; }
 
 # SHA-256 OF A FILE, on whatever this machine happens to have.
 #
@@ -129,7 +133,7 @@ spin() {
   local log; log="$(mktemp)"
   local rc=0
   if [ ! -t 1 ]; then                       # no terminal: no animation, just say it
-    printf '  %s→%s %s… ' "$CYA" "$RST" "$msg"
+    printf '  → %s… ' "$msg"
     # `|| rc=$?` matters under `set -e`: a bare failing command would end the whole
     # script HERE, silently, with the log still unread — the reader sees the prompt
     # come back and nothing else.
@@ -152,7 +156,7 @@ spin() {
   wait "$pid" || rc=$?
   secs=$(( $(date +%s) - t0 ))
   if [ $rc -eq 0 ]; then
-    printf '\r  %s✓%s %s (%ss)%s\n' "$GRN" "$RST" "$msg" "$secs" "                    "; rm -f "$log"; return 0
+    printf '\r  %s✓%s %s (%ss)%s\n' "$MARK" "$RST" "$msg" "$secs" "                    "; rm -f "$log"; return 0
   fi
   printf '\r  %s✗%s %s%s\n' "$RED" "$RST" "$msg" "                    "; cat "$log" >&2; rm -f "$log"; return $rc
 }
@@ -175,7 +179,7 @@ confirm() {
     say "  ${DIM}(no terminal to ask on — continuing)${RST}"
     return 0
   fi
-  printf '  %s▶ %s [Y/n] : %s' "$BLU" "$q" "$RST" > /dev/tty
+  printf '  %s▶ %s [Y/n] : %s' "$ASK" "$q" "$RST" > /dev/tty
   read -r ans < /dev/tty || ans=""
   case "$ans" in [nN]|[nN][oO]) return 1 ;; *) return 0 ;; esac
 }
@@ -403,11 +407,11 @@ install_node() {
   # does it.
   say ""
   if [ "$have" -gt 0 ]; then
-    say "  ${B}Step 1 — Node $NODE_MAJOR or newer is required${RST}, and this machine has v$have."
+    say "  ${HEAD}Step 1 — Node $NODE_MAJOR or newer is required${RST}, and this machine has v$have."
     say "  gov will install Node $NODE_MAJOR into $(tilde "$NODE_DIR") and leave your"
     say "  existing Node exactly where it is. About 50 MB. No sudo, nothing system-wide."
   else
-    say "  ${B}Step 1 — Node $NODE_MAJOR is required and is not installed.${RST}"
+    say "  ${HEAD}Step 1 — Node $NODE_MAJOR is required and is not installed.${RST}"
     say "  gov will install it into $(tilde "$NODE_DIR") — about 50 MB."
     say "  Nothing outside your home folder is touched, and sudo is never used."
   fi
@@ -623,7 +627,7 @@ offer_gov_extension() {
     fi
     say ""
     say "${DIM}VS Code is on this machine. The gov extension lets you start or join a governed project from it.${RST}"
-    printf '  %s▶ Add the gov extension (%s) to VS Code? [Y/n] : %s' "$BLU" "$GOV_EXT_ID" "$RST" > /dev/tty
+    printf '  %s▶ Add the gov extension (%s) to VS Code? [Y/n] : %s' "$ASK" "$GOV_EXT_ID" "$RST" > /dev/tty
     local ans; read -r ans < /dev/tty || ans=""
     case "$ans" in
       [nN]|[nN][oO]) info "Not added. You can add it later from $url"; return 0 ;;
@@ -656,7 +660,7 @@ PLATFORM="$(detect_platform)"
 RULE="========================================================================================"
 say ""
 say "$RULE"
-say "${B}  Thank you for your interest in Svayam's governance framework.${RST}"
+say "${HEAD}  Thank you for your interest in Svayam's governance framework.${RST}"
 say "$RULE"
 say "${DIM}  Installing for $PLATFORM. A minute or two on a fresh machine.${RST}"
 say ""
@@ -709,7 +713,7 @@ fi
 
 say ""
 say "$RULE"
-say "${B}                          Starting install${RST}"
+say "${HEAD}                          Starting install${RST}"
 say "$RULE"
 
 step "Checking what you already have"
@@ -717,7 +721,7 @@ install_node "$PLATFORM"
 install_gov
 
 say ""
-say "${GRN}${B}gov is installed.${RST}"
+say "${HEAD}gov is installed.${RST}"
 say ""
 
 # THE SET-UP CODE FROM gov web (#391). The Install page puts a one-time code in front of
@@ -746,13 +750,13 @@ fi
 finish() {
   say ""
   if [ "$IMMEDIATELY_USABLE" = "1" ]; then
-    say "${GRN}${B}gov is ready in this shell.${RST}"
+    say "${HEAD}gov is ready in this shell.${RST}"
     act "Try: $(cmd gov)"
     say ""
     return
   fi
   if [ -n "$PROFILE_TOUCHED" ]; then
-    say "${YEL}${B}One last thing.${RST} This shell was started before gov was installed,"
+    say "${HEAD}One last thing.${RST} This shell was started before gov was installed,"
     say "so it does not know about it yet."
     say ""
     act "Run: $(cmd "source $(tilde "$PROFILE_TOUCHED")")"
@@ -791,7 +795,7 @@ if [ "${GOV_NO_FIX:-}" = "1" ]; then
   gov doctor || true
   finish
 elif have_tty; then
-  say "${B}One more step: the tools gov needs on this machine.${RST}"
+  say "${HEAD}One more step: the tools gov needs on this machine.${RST}"
   say "${DIM}You will be shown each command and asked before anything runs.${RST}"
   say ""
   gov doctor --fix < /dev/tty || true
@@ -807,11 +811,11 @@ elif have_tty; then
   # used to be `gov list`, a verb with no help page that the menu no longer offers
   # (#257): a machine that was already set up printed a project list and stopped.
   say ""
-  say "${B}Next: your organization.${RST}"
+  say "${HEAD}Next: your organization.${RST}"
   say "${DIM}gov will ask whether you are adopting the framework or joining an existing setup.${RST}"
   say "${DIM}There is an option for 'I am not sure' — it only explains, and changes nothing.${RST}"
   say ""
-  printf '  %s▶ Continue now? [Y/n] %s' "$BLU" "$RST"
+  printf '  %s▶ Continue now? [Y/n] %s' "$ASK" "$RST"
   read -r go < /dev/tty || go=""
   case "$go" in
     [nN]|[nN][oO])
