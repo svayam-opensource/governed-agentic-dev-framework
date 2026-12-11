@@ -19,6 +19,7 @@
  */
 
 import { paint } from "./format.js";
+import { STEP_RULE } from "./checklist.js";
 
 export interface NextStepsFacts {
   readonly orgSlug: string;
@@ -153,5 +154,59 @@ export function joinerNextSteps(f: NextStepsFacts, color = false, facts: JoinerS
     "",
     RULE,
     "",
+  ];
+}
+
+/**
+ * THE SVAYAM MARK (PRJ-121 F239, Policy Owner 2026-12-11): the gear-and-S logo as seven lines of block text, with the
+ * words on the middle line. Painted orange like every other line in gov's own voice; plain without colour.
+ */
+export const SVAYAM_MARK: readonly string[] = [
+  "    ▄▄ ▄▄ ▄▄",
+  "  ▄██████████▄",
+  " ███ ▄▀▀▀▀▀ ███",
+  "▀██  ▀▄▄▄▄   ██▀    Governance with Svayam",
+  " ███  ▄▄▄▄▀ ███",
+  "  ▀██████████▀",
+  "    ▀▀ ▀▀ ▀▀",
+];
+
+export interface ClosingFacts {
+  readonly role: "adopter" | "joiner";
+  /** The organization's name as org-config.yaml records it; null when it cannot be read. */
+  readonly orgName: string | null;
+  /** The governance workspace on this machine. */
+  readonly workspacePath: string | null;
+  /** Where gov clones project work, e.g. `~/.gov/acme/projects`; null when unknown. */
+  readonly projectsPath?: string | null;
+}
+
+/**
+ * THE LAST THING THE INSTALL SAYS (PRJ-121 F239, Policy Owner ruling 2026-12-11) — replacing the "Final status" list
+ * and the long "Install complete" texts. It is printed just BEFORE the last question, because a yes there launches
+ * the agent and takes the terminal: after it, the greeting would never be read.
+ */
+export function closingLines(f: ClosingFacts, color = false): readonly string[] {
+  const org = f.orgName && f.orgName.trim() ? f.orgName.trim() : "your organization";
+  const notes = f.role === "adopter"
+    ? [
+      "3. Before inviting anyone, review the policies in your practice project, \"Make the policy ours\".",
+      `4. So checks in your code repositories can read these rules, run:  ${paint("gov app setup", "ask", color)}`,
+    ]
+    : [`3. If a rule gets in your way, propose a change:  ${paint("gov knowledge propose <name>", "ask", color)}`];
+  // No opening rule: the step before it has just closed with one.
+  return [
+    "",
+    ` ${paint("Install is now finished.", "head", color)}`,
+    "",
+    "  Remember —",
+    `  1. Always start your work with:  ${paint("gov work", "ask", color)}`,
+    `  2. This ensures your work follows the policies ${org} has put in place.`,
+    ...notes.map((n) => `  ${n}`),
+    ...(f.workspacePath ? [`  Your workspace: ${f.workspacePath}`] : []),
+    ...(f.projectsPath ? [`  Your projects:  ${f.projectsPath}`] : []),
+    "",
+    ...SVAYAM_MARK.map((l) => ` ${paint(l, "head", color)}`),
+    STEP_RULE,
   ];
 }

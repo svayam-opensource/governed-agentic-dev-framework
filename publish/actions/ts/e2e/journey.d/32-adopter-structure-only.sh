@@ -79,10 +79,10 @@ never "no agent is offered for install" "Agent for PRJ"
 never "nor the framework's own catalogue as though it were theirs" "No AI agent is installed"
 never "no sign-in question" "How would you like to sign"
 never_re "and no credential is ever asked for" "Paste the [A-Z_]+"
-saw_re "the agent step is TICKED — they answered it" "8b\. \[✓\] Choose which AI agents"
+saw "the agent step is answered and read back" "Approved for this organization"
 
 info "the closing screen is the founder's, and it does not promise an agent"
-saw "the ADOPTER's next steps" "Install complete — for ADOPTERS"
+saw "the ADOPTER's next steps" "Before inviting anyone, review the policies"
 saw "and the review is still offered — reading your own policies needs no agent" "review its policies now"
 never_says "but not 'with gov and your agent'" "with gov and your agent"
 
@@ -126,7 +126,7 @@ info "a JOINER meets no agent question they cannot answer"
 # (test/setup/join-interview.test.ts); what this world can honestly assert is the absence.
 never "they are not asked to pick from a list that does not exist" "Which would you like to use"
 never "and nothing is installed for them on the way in" "Agent for PRJ"
-saw "the JOINER's closing screen still arrives" "Install complete — for JOINERS"
+saw "the JOINER's closing screen still arrives" "If a rule gets in your way, propose a change"
 
 drive "$(conv <<'C'
 ~ 240

@@ -35,10 +35,11 @@
 
 import * as path from "node:path";
 import { paint } from "./format.js";
+import { stepHeading, stepEnding } from "./checklist.js";
 import { phase } from "../log.js";
 import { approvalSummary } from "./approve-agents-step.js";
-import { askOrgInterview, INTERVIEW_HEADER, InterviewRefused, InterviewStopped, type SetupPreAnswers } from "../setup/interview.js";
-import { askJoinInterview, cloneTargetFor, JOIN_HEADER, JoinRefused } from "../setup/join-interview.js";
+import { askOrgInterview, InterviewRefused, InterviewStopped, type SetupPreAnswers } from "../setup/interview.js";
+import { askJoinInterview, cloneTargetFor, JoinRefused } from "../setup/join-interview.js";
 import type { OrgConfigValues } from "../setup/setup.js";
 import type { PickerTerminal } from "./picker.js";
 import { olderFrameworkLines, type FrameworkCurrency, type PolicyOwnerFacts } from "../maintain/framework-currency.js";
@@ -180,7 +181,7 @@ export function parseRole(answer: string): FirstRunRole | null {
  */
 export function roleQuestion(color = false): readonly string[] {
   return [
-    paint("Please choose one of the following to continue:", "ask", color),
+    paint("Your organization", "head", color),
     "",
     `  ${paint("A.", "ask", color)} I am an ADOPTER \u2014 I want to start using the governance framework for my organization.`,
     `  ${paint("B.", "ask", color)} I am a JOINER \u2014 my organization already uses it, and I want to start working under it.`,
@@ -394,6 +395,11 @@ export interface FirstRunIo {
    * branch was actually walked.
    */
   finalStatus?: (role: AdoptionRole) => readonly string[];
+  /**
+   * F239 (2026-12-11): the closing greeting — "Install is now finished", the reminders, the Svayam mark. When given it
+   * REPLACES finalStatus and the next-steps blocks, and is printed just before the last question.
+   */
+  closing?: (role: AdoptionRole) => readonly string[];
   /** What to do now, for an adopter. */
   adopterNextSteps?: () => readonly string[];
   /**
@@ -496,6 +502,18 @@ async function askRole(io: FirstRunIo): Promise<FirstRunRole | null> {
   return null;
 }
 
+/**
+ * THE STEPS AFTER THE CHOICE (F239, rulings 2026-12-11): listed once the person has chosen to adopt or join, numbered
+ * on from step 6, each then run as `Step N — action` with a rule after it.
+ */
+function printPathSteps(io: FirstRunIo, title: string, steps: readonly string[], first: number, note: string): void {
+  const c = io.color ?? false;
+  io.print("");
+  io.print(paint(title, "head", c));
+  steps.forEach((s, i) => io.print(`  ${String(first + i).padStart(2)}. ${s}`));
+  io.print(`  ${note}`);
+}
+
 /** The ADOPTER path: interview the adopter, then create the repo from their answers. */
 async function foundNewOrg(io: FirstRunIo): Promise<number> {
   // ALL QUESTIONS, THEN THE WORK. The repository used to be created between question
@@ -503,8 +521,27 @@ async function foundNewOrg(io: FirstRunIo): Promise<number> {
   // organization whose repository already existed — and Ctrl-C after the third
   // question left a repository behind that `gh` cannot delete. The interview now runs
   // to completion first; until its last answer, quitting costs nothing.
-  io.print("");
-  for (const line of INTERVIEW_HEADER) io.print(paint(line, "head", io.color ?? false));
+  // F239: the adopter's steps, numbered on from 6. Without the agent question (an older caller) there is one fewer.
+  const c = io.color ?? false;
+  const withAgents = io.recordsApprovals === true;
+  const titles = [
+    "Create the governance workspace folder",
+    ...(withAgents ? ["Choose which AI agents your organization allows"] : []),
+    "Create your governance repository on GitHub",
+    "Create your practice project",
+  ];
+  const nOf = (t: string): string => String(7 + titles.indexOf(t));
+  printPathSteps(io, `Adopting \u2014 ${titles.length} more steps`, titles, 7,
+    "Nothing is created until the last answer is in \u2014 Ctrl-C before then costs nothing.");
+  for (const l of stepHeading("7", titles[0]!, c)) io.print(l);
+  let openStep = "7";
+  const nextStep = (t: string): void => {
+    // Step 7's folder is NAMED here (Q2, the identifier) and made with the repository, after the last answer.
+    if (openStep === "7") io.print(`  ${paint("\u2713", "mark", c)} folder name chosen \u2014 it is created in step ${nOf("Create your governance repository on GitHub")}`);
+    io.print(stepEnding(openStep));
+    openStep = nOf(t);
+    for (const l of stepHeading(openStep, t, c)) io.print(l);
+  };
 
   // The probe's verdict has to escape the callback, which can only say stop/continue.
   let divertedTo: number | null = null;
@@ -515,7 +552,8 @@ async function foundNewOrg(io: FirstRunIo): Promise<number> {
       print: io.print.bind(io),
       derive: io.deriveOrgDefaults ?? ((p) => p as OrgConfigValues),
       myOrgs: io.listMyOrgs?.bind(io),
-      selectAgents: io.recordsApprovals === true,
+      selectAgents: withAgents,
+      onStep: (at) => nextStep(at === "agents" ? "Choose which AI agents your organization allows" : "Create your governance repository on GitHub"),
       ...(io.terminal ? { terminal: io.terminal } : {}),
       ...(io.orgDisplayName ? { orgDisplayName: io.orgDisplayName.bind(io) } : {}),
       ...(io.checkRepoName ? { checkRepoName: io.checkRepoName.bind(io) } : {}),
@@ -578,14 +616,21 @@ async function foundNewOrg(io: FirstRunIo): Promise<number> {
   if (result.agents) {
     for (const line of approvalSummary(result.agents)) io.print(line);
   }
+  io.print(`  ${paint("\u2713", "mark", c)} https://github.com/${target}`);
+  io.print(`  ${paint("\u2713", "mark", c)} ${govHomeFor(io.homeDir, (result.answers.orgSlug ?? "").toLowerCase() || result.org)}, active on this machine`);
 
   // THE FIRST GOVERNED THING, MADE FOR THEM (#186) — and since F136 (Q27 B) made without asking: the practice
   // project "Make the policy ours", with its anchor, task issue and project branch. Nothing here reads the terminal.
+  nextStep("Create your practice project");
   for (const line of (await io.createStarterProject?.()) ?? []) io.print(line);
+  io.print(stepEnding(openStep));
 
   // THE REAL END, and the only place the word "final" is true.
-  for (const line of io.finalStatus?.("adopter") ?? []) io.print(line);
-  for (const line of io.adopterNextSteps?.() ?? []) io.print(line);
+  if (io.closing) for (const line of io.closing("adopter")) io.print(line);
+  else {
+    for (const line of io.finalStatus?.("adopter") ?? []) io.print(line);
+    for (const line of io.adopterNextSteps?.() ?? []) io.print(line);
+  }
   await io.setupMilestone?.();
   // "…with gov and your agent" is a promise, and for an org that chose `none` it is a promise gov
   // cannot keep. The answer is known right here, so it travels rather than being re-derived.
@@ -713,8 +758,10 @@ async function cloneAndRegister(io: FirstRunIo): Promise<number> {
   // likely to know it, with "ask your governance administrator" as the fallback plan. gov can
   // find it: GitHub knows which organizations this account belongs to, and #197's probe knows
   // which repository inside one is the governance repo. Two answers, usually a number each.
-  io.print("");
-  for (const line of JOIN_HEADER) io.print(paint(line, "head", io.color ?? false));
+  // F239: one step after the choice — the workspace folder, a copy of the organization's governance repository.
+  printPathSteps(io, "Joining \u2014 1 more step", ["Create the governance workspace folder \u2014 a copy of your organization's"], 7,
+    "Nothing is cloned until both answers are in.");
+  for (const l of stepHeading("7", "Create the governance workspace folder", io.color ?? false)) io.print(l);
 
   let picked;
   try {
@@ -763,7 +810,8 @@ async function joinExisting(io: FirstRunIo, src: CloneSource): Promise<number> {
   const repoName = repoNameFromUrl(src.url) ?? "gov_repo";
   const staged = path.join(tmp, repoName);
   try {
-    io.print(`Cloning ${src.url} …`);
+    // A joiner makes nothing in their organization — said here, where the clone happens.
+    io.print(`  \u2192 cloning ${src.url} \u2014 nothing is created in your organization`);
     // `gh repo clone` for a repo gov FOUND: it knows the protocol and carries the token, so a private
     // governance repo — which every governance repo is — clones on a machine that has only run
     // `gh auth login`. A URL the user typed is theirs, and goes through git untouched.
@@ -798,24 +846,28 @@ async function joinExisting(io: FirstRunIo, src: CloneSource): Promise<number> {
 
     const r = io.register(identity.org, home);
     if (!r.ok) { io.print(r.message ?? `could not register ${identity.org}.`); return 1; }
-    io.print(`Registered ${identity.org} → ${home}`);
+    io.print(`  ${paint("\u2713", "mark", io.color ?? false)} ${home}, active on this machine`);
+    io.print(stepEnding("7"));
     await io.setupMilestone?.();
     // A joiner needs the opposite of an adopter's instructions: not "settle this",
     // but "this is already settled, and here is where to read it". Which of the two
     // gets printed follows what actually happened above, not what was answered at
     // the role question — someone who cloned an unconfigured repo just founded an
     // organization, and was being sent to read policies nobody had written (#197).
-    for (const line of io.finalStatus?.(founding ? "adopter" : "joiner") ?? []) io.print(line);
+    if (!io.closing) for (const line of io.finalStatus?.(founding ? "adopter" : "joiner") ?? []) io.print(line);
     // COMPARE BEFORE OFFERING (F15). A joiner's repository may be on an older framework than this gov; then half the
     // reading list is not there and starting work fails at seed. Only a JOIN is compared — a founding run just
     // seeded the repository from this gov's own content.
     const currency = founding ? undefined : io.frameworkCurrency?.(home);
-    const after = founding ? io.adopterNextSteps?.() : io.joinerNextSteps?.(currency);
-    for (const line of after ?? []) io.print(line);
+    const after = io.closing ? io.closing(founding ? "adopter" : "joiner")
+      : founding ? io.adopterNextSteps?.() : io.joinerNextSteps?.(currency);
     if (currency?.older) {
       const owner = io.policyOwner?.(home) ?? { handle: null, isYou: false };
       for (const line of olderFrameworkLines(currency, owner, `${identity.org}`)) io.print(line);
+      for (const line of after ?? []) io.print(line);
       if (!currency.canStartWork) return await offerTheUpgrade(io, home, owner);
+    } else {
+      for (const line of after ?? []) io.print(line);
     }
     // ONE CLOSING BLOCK, NOT FOUR (PRJ-121 #12). A walk ended a join with "Final status", "Install complete",
     // "Active org → …" and a "Thank you … final configuration" block — the last two repeating the two paths the

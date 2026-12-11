@@ -30,7 +30,6 @@ import { runSetup } from "../setup/setup-run.js";
 import type { SetupPreAnswers } from "../setup/interview.js";
 import { log, closeLog, cacheLogin, cachedLogin, phase } from "../log.js";
 import { readExistingOrgConfig, deriveOrgConfig } from "../setup/setup.js";
-import { interviewSummary } from "../setup/interview.js";
 import { parseTarget, preflight as createPreflight, explainFailure, findExistingGovernanceRepo, waitForTemplateContent, canAdoptExisting, archivePathFor, INHERITED_DIRS, cleanSlateEntries, strayRootEntries, PER_PROJECT_TOKENS, setupTokenValues, renderManifest, selectSetupContent, substituteTokens, leftoverTokens, type CreateIo, type ManifestLine } from "../setup/create.js";
 import { runMenu, type MenuContext, type MenuHandlers } from "./menu.js";
 import { realTerminalFor } from "./real-tty.js";
@@ -59,7 +58,7 @@ import { prjResolveGov, resolveFailureMessage } from "../resolve/resolve-gov.js"
 import { createNodeEnv, expandTilde } from "../resolve/node-env.js";
 import { createNodeRegistryStore } from "../resolve/registry-store.js";
 import { loadOrgConfigText } from "../config/work-root.js";
-import { ORG_CONFIG_SCHEMA_PATH, orgConfigLoadNotes, defaultWorkRoot, parseOrgConfig } from "../config/org-config.js";
+import { ORG_CONFIG_SCHEMA_PATH, orgConfigLoadNotes, parseOrgConfig } from "../config/org-config.js";
 import { GOVERNANCE_PATH, readPosture, readGovernance, frameworkOwners } from "../config/governance.js";
 import { checkCommand, renderForRepo } from "./check-verb.js";
 import { createNodeActionExecutor } from "../rules/checks/executor.js";
@@ -136,7 +135,7 @@ import { renderCodeowners, unresolvedTokens, POLICY_OWNER_PATHS } from "../confi
 import { resolveRoles, ROLE_LIST_PATH } from "../config/role-list.js";
 import { planAgentInstall } from "./agent-verb.js";
 import { bashStdin, fetchVerifyRun, httpsFetch, scriptStepLine } from "./vendor-script.js";
-import { adopterNextSteps, joinerNextSteps } from "./next-steps.js";
+import { adopterNextSteps, joinerNextSteps, closingLines } from "./next-steps.js";
 import { finishInPlace, landSetupChanges } from "../setup/in-place-land.js";
 import { firstPush, REMOTE_MOVED_HINT } from "../setup/first-push.js";
 import { cloneGovRepo, cloneFailedLines } from "../setup/clone-gov-repo.js";
@@ -1269,12 +1268,20 @@ export async function runSetupCommand(
       });
       const remoteMoved = push?.kind === "remote-moved";
 
-      for (const line of renderManifest(manifest, [
-        "framework/ — the framework's, replaced on upgrade   ·   policies/ — yours",
-        "agent/session-protocol.md                          — what your agents read at session start",
-        "gov                                                — the interactive front door",
-        ...(activeNote ? [activeNote] : []),
-      ])) process.stdout.write(`${line}\n`);
+      // F239 (2026-12-11): from the first-run interview this is step 9's sub-steps — only what needs the person's
+      // attention (a ⚠ line) and where it was pushed; the full manifest and its "Next:" block are `gov setup`'s own.
+      const manifestLines = pre
+        // Kept: every ⚠, and what earlier rulings require setup to SAY — the preferences file it made (2026-09-22), what it
+        // removed from the template, the agent decision and the checks it recorded, CODEOWNERS, the commit. Dropped: the
+        // lines the ✓s after it repeat (Created, Registered) and the plumbing (Seeded, Swept, Compiled).
+        ? manifest.filter((m) => !["Created", "Registered", "Seeded", "Swept", "Compiled"].includes(m.what)).map((m) => `  \u2192 ${m.what.replace(/^\u26a0 /, "\u26a0 ").toLowerCase()} ${m.detail}`)
+        : renderManifest(manifest, [
+          "framework/ — the framework's, replaced on upgrade   ·   policies/ — yours",
+          "agent/session-protocol.md                          — what your agents read at session start",
+          "gov                                                — the interactive front door",
+          ...(activeNote ? [activeNote] : []),
+        ]);
+      for (const line of manifestLines) process.stdout.write(`${line}\n`);
       // STOP, rather than close as though the org were set up: its configuration exists only in this clone.
       if (remoteMoved) {
         process.stderr.write(`gov setup: nothing was pushed — ${REMOTE_MOVED_HINT}.\n`);
@@ -1293,22 +1300,10 @@ export async function runSetupCommand(
         (l) => process.stdout.write(`${l}\n`),
       );
 
-      // THE CLOSING BLOCK, only on the interviewed path. Every question the adopter
-      // answered was abstract — a name, a slug, a branch — and this is the only place
-      // they learn where those answers ended up. Addresses, not adjectives: each line
-      // names a thing that now exists and how to reach it.
+      // THE CLOSING BLOCK moved (F239, 2026-12-11): the first-run run ends with its own greeting (closingLines), which
+      // names the workspace; the "Thank you … final configuration" block repeated it. The phase marker stays.
       if (pre) {
-        const written = readExistingOrgConfig(cfgText);
-        const [pOrg, pRepo] = (positional[0] ?? "/").split("/");
-        const base = `https://github.com/${pOrg}/${pRepo}`;
-        for (const line of interviewSummary({
-          repoUrl: base,
-          localPath: createdHome,
-          // A REAL URL, not the `#org-config.yaml` fragment the design sketch used:
-          // a fragment on a repo page scrolls nowhere. This one opens the file.
-          configUrl: `${base}/blob/${written.defaultBranch || "main"}/org-config.yaml`,
-          projectsPath: defaultWorkRoot(written.orgSlug ?? "") || path.join(os.homedir(), ".gov"),
-        })) process.stdout.write(`${line}\n`);
+        const [pOrg] = (positional[0] ?? "/").split("/");
         phase("adopt-done", "gov-work:cli:main", { org: pOrg ?? null });     // "what now exists": the walk's step 4 ends (#276)
       }
     }
@@ -1331,7 +1326,8 @@ export async function runSetupCommand(
       });
       if (landed !== 0) return landed;
     }
-    if (rc === 0) process.stdout.write("\nNext: run `gov app setup` so checks in your code repos can read the governance rules.\n");
+    // From the first-run interview the greeting carries this as a note (F239); `gov setup` typed by hand still says it.
+    if (rc === 0 && !pre) process.stdout.write("\nNext: run `gov app setup` so checks in your code repos can read the governance rules.\n");
     return rc;
   }
 }
@@ -1450,6 +1446,15 @@ export async function runFirstRunIfNeeded(
         // ANSWERED IS THE QUESTION, not "answered with at least one" — `none` ticks 8b too.
         agentsChosen: readAuthorizedAgents(policy).kind !== "unset",
       }), stdoutColor());
+    },
+    // F239 (2026-12-11): the closing greeting replaces finalStatus and the next-steps blocks.
+    closing: (role) => {
+      const r = prjResolveGov(createNodeEnv());
+      const text = r.ok && fsSync.existsSync(path.join(r.home, "org-config.yaml"))
+        ? fsSync.readFileSync(path.join(r.home, "org-config.yaml"), "utf8") : null;
+      const c = text ? loadOrgConfigText(text) : null;
+      const slug = (c?.orgSlug ?? "").toLowerCase();
+      return closingLines({ role, orgName: c?.orgName ?? null, workspacePath: r.ok ? r.home : null, projectsPath: slug ? `~/.gov/${slug}/projects` : null }, stdoutColor());
     },
     adopterNextSteps: () => {
       const r = prjResolveGov(createNodeEnv());

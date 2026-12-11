@@ -21,7 +21,7 @@ drive "$(conv <<C
 > Q2 - What is the name of your org
 < acme-gov
 ~ 120
-> Install complete
+> Install is now finished
 > brings it forward
 C
 )" gov

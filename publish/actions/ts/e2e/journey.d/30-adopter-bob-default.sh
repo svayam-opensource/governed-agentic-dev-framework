@@ -57,7 +57,7 @@ C
 )" gov
 
 info "#215 — every question precedes the work, and the work is reported back"
-saw "the interview opens with a header that says what is about to happen" "Adopting Governance Framework for your organization"
+saw "the interview opens with a header that says what is about to happen" "Adopting — 4 more steps"
 # F158: the organization is asked FIRST, the names are not asked at all, and every value is printed before creation.
 q1="$(grep -n 'Q1 - What is the GitHub organization' "$PLAIN" | head -1 | cut -d: -f1)"
 q2="$(grep -n 'Q2 - What would you like the identifier' "$PLAIN" | head -1 | cut -d: -f1)"
@@ -81,7 +81,7 @@ saw "the names default to GitHub's display name" "Acme Incorporated   (default �
 saw "the repository is gov_repo" "acme/gov_repo   (default · org-config.yaml)"
 saw "the Policy Owner is the signed-in login" "@acme   (default · policies/governance.yaml)"
 saw "and the summary says how to change any of it" "changed later by a pull request"
-saw "and the closing block names the repository it made" "A new governance repo is created for your organization at"
+saw "and step 9 names the repository it made" "✓ https://github.com/acme/gov_repo"
 saw "with the local path, which is what the adopter needs next" "/.gov/acme/gov_repo"
 never "the mid-flow echoes are gone — they are in the closing block now" "(from origin)"
 
@@ -170,6 +170,6 @@ saw "and setup says so" "the approval check and the rules' checks"
 never "soft posture — the default — protects nothing" "Hard posture — protecting"
 
 info "#186 — the closing screen is the founder's, and it is the truth"
-saw "the ADOPTER's next steps" "Install complete — for ADOPTERS"
-never "not the joiner's" "Install complete — for JOINERS"
+saw "the ADOPTER's next steps" "Before inviting anyone, review the policies"
+never "not the joiner's" "If a rule gets in your way, propose a change"
 saw_re "#203 — and it offers the review rather than printing three steps to retype" "review your governance policies now"
