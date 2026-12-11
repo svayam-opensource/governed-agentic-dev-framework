@@ -23,13 +23,13 @@ import { checklist } from "../../src/cli/checklist.js";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const INSTALL_SH = path.join(repoRoot, "install.sh");
 
-/** The `say "   N. [ ] text"` lines install.sh prints as its plan. */
+/** The `say "   N. text"` lines install.sh prints as its plan (F239: steps 1–6; the org's come after the choice). */
 function itinerary(): readonly { readonly n: string; readonly text: string }[] {
   const text = fs.readFileSync(INSTALL_SH, "utf8");
   const out: { n: string; text: string }[] = [];
-  for (const m of text.matchAll(/say\s+"\s*(\d+)\.\s*\[ \]\s*([^"]+)"/g)) {
+  for (const m of text.matchAll(/say\s+"\s+(\d+)\.\s+([^"]+)"/g)) {
     // Strip the shell colour variables the line carries for the terminal.
-    const cleaned = m[2]!.replace(/\$\{[A-Z]+\}/g, "").replace(/\s+/g, " ").trim();
+    const cleaned = m[2]!.replace(/\$\{[A-Z]+\}/g, "").replace(/\$NODE_MAJOR/g, "24").replace(/\s+/g, " ").trim();
     out.push({ n: m[1]!, text: cleaned });
   }
   return out;
@@ -42,7 +42,7 @@ function govSteps(): readonly { readonly n: string; readonly text: string }[] {
     gitIdentityOk: false, workspaceResolves: false, orgActive: null,
     workspacePath: null, orgSlug: null, role: "adopter",
   })
-    .filter((i) => !i.sub)
+    .filter((i) => !i.sub && Number(i.n) <= 6)
     // The itinerary carries no live values — it is printed before any exist — so
     // compare only the part that cannot vary.
     .map((i) => ({ n: i.n, text: i.text.replace(/\s+\(.*$/, "").replace(/\s+at\s+.*$/, "").replace(/\s+—\s+<.*$/, "").trim() }));
@@ -50,7 +50,7 @@ function govSteps(): readonly { readonly n: string; readonly text: string }[] {
 
 describe("gov-work — install.sh's itinerary matches gov's checklist (#186)", () => {
   it("install.sh actually prints an itinerary", () => {
-    expect(itinerary(), "the plan disappeared from install.sh").to.have.length.greaterThan(5);
+    expect(itinerary(), "the plan disappeared from install.sh").to.have.length(6);
   });
 
   it("the same steps, in the same order, under the same numbers", () => {

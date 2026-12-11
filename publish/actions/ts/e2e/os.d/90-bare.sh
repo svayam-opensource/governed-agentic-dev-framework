@@ -33,7 +33,7 @@ C
 
 info "what the installer did"
 exists "#186 — Node is installed PRIVATELY, not over the machine's own" "$HOME/.local/share/gov/node/bin/node"
-saw "and it says so rather than leaving it to be discovered" "Installing Node"
+saw "and it says so rather than leaving it to be discovered" "Step 1 — Install Node"
 
 # HOW gov BECAME REACHABLE IS THE INSTALLER'S CHOICE, and it differs by distro — which is
 # the whole reason this tier runs on four of them.

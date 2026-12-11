@@ -98,7 +98,13 @@ step() { printf '\n%s%s%s\n\n' "$HEAD" "$*" "$RST"; }
 # now true. One mark doing both jobs gave the eye nothing to sort by.
 info() { printf '  → %s\n' "$*"; }
 ok()   { printf '  %s✓%s %s\n' "$MARK" "$RST" "$*"; }
-skip() { printf '  %s·%s %s %s(already present)%s\n' "$DIM" "$RST" "$*" "$DIM" "$RST"; }
+skip() { printf '  %s✓%s %s %s(already present)%s\n' "$MARK" "$RST" "$*" "$DIM" "$RST"; }
+# ONE STEP, ONE SHAPE (PRJ-121 F239, Policy Owner ruling 2026-12-11): a bold orange `Step N — action`, its sub-steps
+# in the terminal's colour, a cyan ▶ question when one is needed, a ✓ line, then a rule before the next step. gov's
+# own steps (3 onward) print the same shape — checklist.ts stepHeading / STEP_RULE.
+STEP_RULE="============================================================"
+step_head() { printf '\n%sStep %s — %s%s\n' "$HEAD" "$1" "$2" "$RST"; }
+step_end()  { say "$STEP_RULE"; }
 warn() { printf '  %s!%s %s\n' "$MARK" "$RST" "$*"; }
 die()  { printf '\n%serror:%s %s\n' "$RED" "$RST" "$*" >&2; exit 1; }
 # YOU DO THIS NOW (PRJ-121 F233; colour per F239 2026-12-11). A line that asks the person to act — answer, run,
@@ -376,9 +382,11 @@ make_reachable() {
 # ── steps ─────────────────────────────────────────────────────────────────────
 install_node() {
   local plat="$1" have; have="$(node_major)"
+  step_head 1 "Install Node $NODE_MAJOR"
 
   if [ "$have" -ge "$NODE_MAJOR" ] 2>/dev/null; then
     skip "Node $(node -v)"
+    step_end
     return
   fi
   if [ -x "$NODE_DIR/bin/node" ]; then
@@ -387,6 +395,7 @@ install_node() {
       skip "Node $mine (installed here previously)"
       export PATH="$NODE_DIR/bin:$PATH"
       need_on_path "$NODE_DIR/bin"
+      step_end
       return
     fi
   fi
@@ -405,21 +414,15 @@ install_node() {
   # to skip the question — and a person who has just piped a script from the
   # internet into their shell is owed the chance to see what it intends before it
   # does it.
-  say ""
   if [ "$have" -gt 0 ]; then
-    say "  ${HEAD}Step 1 — Node $NODE_MAJOR or newer is required${RST}, and this machine has v$have."
-    say "  gov will install Node $NODE_MAJOR into $(tilde "$NODE_DIR") and leave your"
-    say "  existing Node exactly where it is. About 50 MB. No sudo, nothing system-wide."
+    say "  This machine has Node v$have; gov needs $NODE_MAJOR or newer."
+    say "  gov puts Node $NODE_MAJOR in $(tilde "$NODE_DIR") and leaves yours where it is (about 50 MB, no sudo)."
   else
-    say "  ${HEAD}Step 1 — Node $NODE_MAJOR is required and is not installed.${RST}"
-    say "  gov will install it into $(tilde "$NODE_DIR") — about 50 MB."
-    say "  Nothing outside your home folder is touched, and sudo is never used."
+    say "  Not installed. gov puts it in $(tilde "$NODE_DIR") (about 50 MB, no sudo)."
   fi
-  say ""
   confirm "Install Node $NODE_MAJOR?" || die "Stopped at your request. Nothing was installed.
   If you would rather install Node $NODE_MAJOR yourself, do that and re-run this script — it will skip this step."
 
-  step "Installing Node $NODE_MAJOR for $plat"
   local listing file url tmp
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
   if [ -n "$GOV_NODE_TARBALL" ]; then
@@ -537,12 +540,11 @@ install_node() {
   export PATH="$NODE_DIR/bin:$PATH"
   need_on_path "$NODE_DIR/bin"
   ok "Node $ver"
-  say "===> 1. [✓] Install Node version 24"
+  step_end
 }
 
 install_gov() {
-  say ""; say "$RULE"
-  step "Installing the governance client — $GOV_PKG"
+  step_head 2 "Install gov, the governance client"
   need npm || die "npm did not come with Node — the install is incomplete. Remove $(tilde "$NODE_DIR") and re-run."
 
   # If we are using a Node we did NOT install, its global prefix may be a system
@@ -587,10 +589,10 @@ install_gov() {
   local gov_bin ver=""; gov_bin="$(real_gov_bin || true)"
   [ -n "$gov_bin" ] && ver="$("$gov_bin" --version 2>/dev/null | head -1)"
   ok "${ver:-gov installed}"
-  say "===> 2. [✓] Install the governance client — gov"
 
   # Prefer the shell the person is actually in over a shell they have to go and open.
   make_reachable "$gov_bin" || true
+  step_end
 }
 
 # ── the gov extension for VS Code (PRJ-121 F197, Policy Owner ruling 2026-12-10) ──────────────
@@ -662,35 +664,19 @@ say ""
 say "$RULE"
 say "${HEAD}  Thank you for your interest in Svayam's governance framework.${RST}"
 say "$RULE"
-say "${DIM}  Installing for $PLATFORM. A minute or two on a fresh machine.${RST}"
+say "  Installing for $PLATFORM. A minute or two on a fresh machine."
+say "  Nothing is installed or changed without being shown to you first."
+say "  Some steps only you can do; gov stops and asks."
 say ""
-say "  What to expect:"
-say "  · Nothing is installed or changed without being shown to you first."
-say "  · Each step reports as it completes, so you always know how far along you are."
-say "  · Some steps only you can do — a browser sign-in, an administrator password,"
-say "    a name for your organization. gov will stop and ask."
-say ""
-# THE PLAN, BEFORE THE FIRST QUESTION.
-#
-# gov renders this list too, ticked off from what it can actually see — but gov
-# needs Node, and Node is step 1. So the plan is printed here, where nothing exists
-# yet, and gov takes over the ticking the moment it can run. This copy is the
-# ITINERARY; gov's is the PROGRESS, and gov's is the one that is derived and
-# therefore cannot be wrong.
-say "  These steps will set governance up for your organization, on GitHub and here:"
-say ""
-say "   1. [ ] Install Node version 24"
-say "   2. [ ] Install the governance client — gov"
-say "   3. [ ] Install dependency — git"
-say "   4. [ ] Install dependency — gh, the GitHub CLI"
-say "   5. [ ] Authorize gov for GitHub"
-say "   6. [ ] Configure git"
-say "   7. [ ] Create the governance workspace folder"
-say "   8. [ ] Set your organization up ${DIM}(adopters)${RST} — or bring in your org's ${DIM}(joiners)${RST}"
-say "          ${DIM}including which AI agents your organization allows${RST}"
-say "   9. [ ] Finish setting up this machine"
-say ""
-say "${DIM}  Steps 3 onward are gov's own; it shows this list again, ticked off, at the end.${RST}"
+# THE PLAN, BEFORE THE FIRST QUESTION (F239: steps 1-6 only). What happens after them depends on a choice not
+# yet made — set an organization up, or join one — so those steps are listed once it is made, not guessed at here.
+say "   1. Install Node $NODE_MAJOR"
+say "   2. Install gov, the governance client"
+say "   3. Install git"
+say "   4. Install gh, the GitHub CLI"
+say "   5. Authorize gov for GitHub"
+say "   6. Configure git"
+say "  Then your organization: set it up, or join it. Its steps are listed once you choose."
 say ""
 
 # A GATE SO THE PLAN CAN BE READ BEFORE IT SCROLLS AWAY.
@@ -711,18 +697,8 @@ if ! confirm "Continue"; then
   exit 0
 fi
 
-say ""
-say "$RULE"
-say "${HEAD}                          Starting install${RST}"
-say "$RULE"
-
-step "Checking what you already have"
 install_node "$PLATFORM"
 install_gov
-
-say ""
-say "${HEAD}gov is installed.${RST}"
-say ""
 
 # THE SET-UP CODE FROM gov web (#391). The Install page puts a one-time code in front of
 # this command — `GOV_SETUP_CODE=… GOV_SETUP_ISSUER=… bash install.sh` — so that gov can
@@ -795,9 +771,6 @@ if [ "${GOV_NO_FIX:-}" = "1" ]; then
   gov doctor || true
   finish
 elif have_tty; then
-  say "${HEAD}One more step: the tools gov needs on this machine.${RST}"
-  say "${DIM}You will be shown each command and asked before anything runs.${RST}"
-  say ""
   gov doctor --fix < /dev/tty || true
   offer_gov_extension || true
 

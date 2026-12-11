@@ -47,7 +47,7 @@ import { credentialNotice, planCredentialWrites, credentialsPathFor, storedCrede
 import { snapshotGovernance } from "../lifecycle/governance-snapshot.js";
 import { signInOptions, signInPrompt, parseSignInChoice, afterSkip, apiKeyIntro, type SignInFacts, type SignInMethod } from "./sign-in-choice.js";
 import { askFns, type AskFns } from "./ask.js";
-import { askLine, reporter, useColor, wrap, type Reporter } from "./format.js";
+import { actLine, askLine, paint, reporter, useColor, wrap, type Reporter } from "./format.js";
 import { desktopHint, preferCli, browserCaveat } from "./desktop.js";
 /** One answer for the whole process: whether STDOUT can carry ANSI (#204). */
 const stdoutColor = (): boolean => useColor({ isTty: process.stdout.isTTY === true, env: process.env });
@@ -104,8 +104,8 @@ import { formatDiffChecks } from "../rules/diff-check.js";
 import { bumpVersion } from "../maintain/bump-version.js";
 import { doctor, formatDoctorReport } from "../maintain/doctor.js";
 import { ideAgents, ideFail, ideJson, ideOpen, ideProjects, ideStatus, parseIdeArgs, type IdeResult } from "./ide-verb.js";
-import { planFixes, detectPackageManager, formatPlanNarrative, renderCommand, parseGrantedScopes, missingScopes, GH_SIGNED_IN_ARGS, GH_SCOPES_ARGS, wingetFailureLines, parseRegQueryPath, mergeWindowsPath } from "../maintain/fix-env.js";
-import { checklist, renderChecklist, checklistPreamble, statusSoFar, finalStatus, stepBanner, stepDone, itemForFix, type ChecklistFacts } from "./checklist.js";
+import { planFixes, detectPackageManager, renderCommand, type FixStep, parseGrantedScopes, GH_SIGNED_IN_ARGS, GH_SCOPES_ARGS, wingetFailureLines, parseRegQueryPath, mergeWindowsPath } from "../maintain/fix-env.js";
+import { checklist, finalStatus, MACHINE_STEPS, machineStepOf, stepHeading, stepEnding } from "./checklist.js";
 import { checkDeps, formatDepsReport } from "../maintain/deps.js";
 import { publishGate, formatPublishGate } from "../maintain/publish.js";
 import { upgradePlan, formatUpgradePlan } from "../maintain/upgrade.js";
@@ -3013,7 +3013,7 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
   if (parsed.command === "self-update") return selfUpdateCommand(parsed.positionals, parsed.flags);
 
   if (parsed.command === "doctor") {
-    const { resolve, cliVersion, gitPresent, gitCfg, gitIdentity, ghPresent, ghAuthed, ghScopes } = probeMachine(env, fs);
+    const { resolve, cliVersion, gitPresent, gitIdentity, ghPresent, ghAuthed, ghScopes } = probeMachine(env, fs);
     const doctorHomeOverride = flagStr(parsed.flags, "gov-home") ?? process.env.PRJ_GOV_HOME;
     const home = doctorHomeOverride ? path.resolve(expandTilde(doctorHomeOverride)) : resolve.ok ? resolve.home : process.cwd();
     // The prerequisite report `deps` used to print — same probe, same per-OS install hints, now in the one
@@ -3107,7 +3107,9 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       // The set-up breadcrumb (#391) — the trail, never the code.
       setupTrail: setupTrailDiagnostic(loadSetupState()),
     });
-    for (const line of formatDoctorReport(report, stdoutColor())) process.stdout.write(`${line}\n`);
+    // F239 (2026-12-11): `--fix` does not print the full report first — the installer hands over to it, and the
+    // person reads steps 3–6, not a diagnostic table. `gov doctor` alone still prints it.
+    if (!parsed.flags["fix"]) for (const line of formatDoctorReport(report, stdoutColor())) process.stdout.write(`${line}\n`);
 
     // `--fix` (#186): act on the report instead of leaving the reader to translate
     // hints into commands for a package manager they may not have. Interactive by
@@ -3121,36 +3123,31 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
         { gitPresent, ghPresent, ghAuthenticated: ghAuthed, platform: process.platform, osId, ghScopes, gitIdentity },
         detectPackageManager((n) => tryRun(n, ["--version"]) !== undefined),
       );
-      // THE WHOLE THING, BEFORE ANY OF IT (#186). An adopter met these one surprise
-      // at a time and could not tell how far along they were. Derived from what gov
-      // can see, never from a progress file: two processes writing one would
-      // disagree, and a stale tick is worse than none.
-      const facts = (): ChecklistFacts => ({
-        gitPresent, ghPresent, ghAuthenticated: ghAuthed,
-        ghScopesOk: Boolean(ghScopes && missingScopes(ghScopes).length === 0),
-        gitIdentityOk: Boolean(gitIdentity?.name && gitIdentity.email),
-        workspaceResolves: resolve.ok,
-        orgActive: env.readActiveOrg(),
-        workspacePath: resolve.ok ? resolve.home : null,
-        orgSlug: null,
-        role: null,
-        installCmd: plan.steps.length
-          ? {
-              git: plan.steps.find((s) => s.fixes === "git") ? renderCommand(plan.steps.find((s) => s.fixes === "git")!) : "already installed",
-              ghRepo: plan.steps.find((s) => s.fixes === "gh repo") ? renderCommand(plan.steps.find((s) => s.fixes === "gh repo")!) : undefined,
-              gh: plan.steps.find((s) => s.fixes === "gh") ? renderCommand(plan.steps.find((s) => s.fixes === "gh")!) : "already installed",
-            }
-          : undefined,
-      });
-      for (const line of checklistPreamble(stdoutColor())) process.stdout.write(`${line}\n`);
-      for (const line of renderChecklist(checklist(facts()), stdoutColor())) process.stdout.write(`${line}\n`);
-
-      process.stdout.write("\n");
-      for (const line of formatPlanNarrative(plan, stdoutColor())) process.stdout.write(`${line}\n`);
+      // STEPS 3–6, ONE SHAPE (PRJ-121 F239, Policy Owner rulings 2026-12-11). Each is a `Step N — action` heading, its
+      // sub-steps, a ✓ and a rule, as install.sh prints steps 1–2. Consent is asked ONCE (ruling A): every command is
+      // listed under its step number first, so the one yes is informed, and a stray Enter (default N) changes nothing.
+      const color = stdoutColor();
+      const out = (l: string): void => { process.stdout.write(`${l}\n`); };
+      const stepsOf = (n: string): FixStep[] => plan.steps.filter((s) => machineStepOf(s.fixes) === n);
+      const presentStep = (st: (typeof MACHINE_STEPS)[number]): void => {
+        for (const l of stepHeading(st.n, st.text, color)) out(l);
+        out(reporter(color).ok(`${st.present} ${paint("(already present)", "dim", color)}`));
+        out(stepEnding(st.n));
+      };
       if (!plan.steps.length) {
-        if (!plan.manual.length) process.stdout.write("doctor --fix: nothing to fix\n");
+        for (const st of MACHINE_STEPS) presentStep(st);
+        for (const m of plan.manual) out(reporter(color).warn(m));
         return report.ok ? 0 : 1;
       }
+      out("");
+      out("  gov will run:");
+      for (const st of MACHINE_STEPS) {
+        const mine = stepsOf(st.n);
+        if (!mine.length) { out(`    Step ${st.n} \u2014 ${st.text}: already done`); continue; }
+        out(`    Step ${st.n} \u2014 ${st.text}:`);
+        for (const fs_ of mine) out(`      ${renderCommand(fs_)}`);
+      }
+      for (const m of plan.manual) out(reporter(color).warn(m));
 
       const assumeYes = Boolean(parsed.flags["yes"]);
       // A SYNCHRONOUS prompt, not readline: main() is sync by design (it returns an
@@ -3230,7 +3227,7 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       // four uninformed ones — and defaulting to N means a stray Enter changes
       // nothing on their machine.
       if (!assumeYes) {
-        const go = askSync("\nDo you want to continue (y/N)? ");
+        const go = askSync(`\n${actLine("Do you want to continue (y/N)? ", color)}`);
         if (go === null) {
           // Never invent an answer. Silence here is our failure to ask, not their
           // refusal, and reporting it as "you said no" is how a working install
@@ -3246,8 +3243,30 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       }
       let ran = 0, failed = 0;
       const broken = new Set<string>();
+      // The step being printed, and the ones already printed: a step with nothing to do is shown (✓ already present)
+      // in its place in the sequence, so 3, 4, 5, 6 always read in order.
+      let openStep: string | null = null;
+      const shown = new Set<string>();
+      const enter = (n: string | undefined): void => {
+        if (!n || openStep === n) return;
+        if (openStep) out(stepEnding(openStep));
+        openStep = null;
+        for (const st of MACHINE_STEPS) {
+          if (st.n === n) break;
+          if (!shown.has(st.n)) { shown.add(st.n); presentStep(st); }
+        }
+        const st = MACHINE_STEPS.find((x) => x.n === n)!;
+        shown.add(n);
+        for (const l of stepHeading(st.n, st.text, color)) out(l);
+        openStep = n;
+      };
+      const DONE: Readonly<Record<string, string>> = {
+        "git": "git installed", "gh repo": "GitHub's package repository added", "gh": "gh installed",
+        "gh auth": "signed in to GitHub", "gh scopes": "gov's GitHub permissions granted",
+      };
       {
         for (const step of plan.steps) {
+          enter(machineStepOf(step.fixes));
           const unmet = step.dependsOn?.filter((d) => broken.has(d)) ?? [];
           if (unmet.length) {
             process.stdout.write(`\n  skipped: ${step.what}\n    (it needs ${unmet.map((u) => `"${u}"`).join(" and ")}, which did not succeed)\n`);
@@ -3273,10 +3292,8 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
           // best source is the GitHub account the sign-in just proved. Ask, defaulting
           // to that — after the login, so the defaults exist.
           if (step.fixes === "git identity") {
-            // Headed like every other step. It had none, so the one step that asks two questions arrived unannounced.
-            const gi = itemForFix(step.fixes, checklist(facts()));
-            if (gi) for (const line of stepBanner(gi, stdoutColor())) process.stdout.write(`${line}\n`);
-            process.stdout.write(`\n  ${step.what}\n`);
+            // Headed like every other step (by `enter` above): the one step that asks two questions never arrives unannounced.
+            out(`  ${step.what}`);
             const ghName = tryRun("gh", ["api", "user", "--jq", ".name // empty"]) ?? "";
             const ghLogin = tryRun("gh", ["api", "user", "--jq", ".login // empty"]) ?? "";
             const ghId = tryRun("gh", ["api", "user", "--jq", ".id // empty"]) ?? "";
@@ -3315,17 +3332,13 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
             const okMail = runInteractive("git", ["config", "--global", "user.email", finalEmail], { pgm: "gov-work:cli:main", fn: "git-identity" }) === 0;
             if (okName && okMail) {
               ran++;
-              process.stdout.write(`  ✓ git will sign your commits as ${finalName} <${finalEmail}>\n`);
-              if (gi) process.stdout.write(`\n${stepDone(gi, true, stdoutColor())}\n`);
+              out(reporter(color).ok(`git will sign your commits as ${finalName} <${finalEmail}>`));
             }
             else { failed++; broken.add(step.fixes); process.stdout.write("  ✗ could not write your git config\n"); }
             continue;
           }
-          // The run reads as the plan did: a banner opens the step, the command is
-          // shown, and a ticked line closes it. Same numbers, same words.
-          const item = itemForFix(step.fixes, checklist(facts()));
-          if (item) for (const line of stepBanner(item, stdoutColor())) process.stdout.write(`${line}\n`);
-          process.stdout.write(`  run:  ${renderCommand(step)}\n`);
+          // The run reads as the list did: under its Step N heading, the command it runs, then a ✓.
+          out(reporter(color).step(renderCommand(step)));
           // sudo is prepended only here, where the user has just seen and accepted the
           // exact line — never silently inside the plan. Two environments make the
           // naive prefix wrong: a container running as root has no `sudo` and does
@@ -3350,8 +3363,7 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
                 if (reg) process.env.PATH = mergeWindowsPath(process.env.PATH ?? "", reg, process.env);
               }
             }
-            const it = itemForFix(step.fixes, checklist(facts()));
-            process.stdout.write(it ? `\n${stepDone(it, true, stdoutColor())}\n` : `  ${reporter(stdoutColor()).ok("done")}\n`);
+            out(reporter(color).ok(DONE[step.fixes] ?? "done"));
           }
           else {
             failed++;
@@ -3363,25 +3375,9 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
           }
         }
       }
-      process.stdout.write(`\n${ran} fixed, ${failed} failed.\n`);
-      // Recomputed, not decremented: the list describes the machine as it is now,
-      // which is the only version of it worth showing.
-      const after: ChecklistFacts = {
-        ...facts(),
-        gitPresent: tryRun("git", ["--version"]) !== undefined,
-        ghPresent: tryRun("gh", ["--version"]) !== undefined,
-        ghAuthenticated: okProcess("gh", [...GH_SIGNED_IN_ARGS], { pgm: "gov-work:cli:main" }),
-        ghScopesOk: (() => {
-          try {
-            const s = runProcess("gh", [...GH_SCOPES_ARGS], { pgm: "gov-work:cli:main" });
-            const g = parseGrantedScopes(s);
-            return Boolean(g && missingScopes(g).length === 0);
-          } catch { return false; }
-        })(),
-        gitIdentityOk: Boolean(gitCfg("user.name") && gitCfg("user.email")),
-      };
-      // `doctor --fix` is a waypoint, not the end: the organization comes next.
-      for (const line of statusSoFar(checklist(after), stdoutColor())) process.stdout.write(`${line}\n`);
+      if (openStep) out(stepEnding(openStep, !broken.has(openStep)));
+      for (const st of MACHINE_STEPS) if (!shown.has(st.n)) presentStep(st);
+      void ran;
       return failed ? 1 : 0;
     }
 
