@@ -132,7 +132,7 @@ export function pickerDefault(rows: readonly PickerRow[], lastUsed: string | nul
 function headOf(state: "installed" | "installable" | "manual" | "unlaunchable", url: string | undefined): string {
   return state === "installed" ? "installed"
     : state === "installable" ? "not installed — choose it to install now"
-      : state === "manual" ? `not installed — install it from ${url ?? "the vendor's site"}`
+      : state === "manual" ? `not installed — choose it to open its download page${url ? ` (${url})` : ""}`
         : "gov cannot start it from here";
 }
 
@@ -177,17 +177,15 @@ export function resolvePickerAnswer(raw: string, rows: readonly PickerRow[], def
 // ── the second question: how it runs ─────────────────────────────────────────────────────────────────────
 
 /**
- * Whether to ask how it runs: only when more than one way can be taken now (F232, condition 2). With one, that one
- * is used; with none — nothing here and nothing gov can install — the question still shows, so the person sees
- * where each way comes from.
+ * Whether to ask how it runs: whenever the agent has more than one way, installed or not (F237, Policy Owner ruling
+ * 2026-12-11 — replaces F232 condition 2, which asked only when more than one could be taken NOW, so a person without
+ * the Bob IDE never learned it existed). Each way shows its state; one not here is installed or its download page
+ * opened, with a yes.
  */
-export const needsWayQuestion = (ways: readonly AgentWay[]): boolean => choosable(ways).length !== 1;
+export const needsWayQuestion = (ways: readonly AgentWay[]): boolean => ways.length > 1;
 
-/** The way used without asking: the single choosable one. */
-export const onlyWay = (ways: readonly AgentWay[]): AgentWay | null => {
-  const c = choosable(ways);
-  return c.length === 1 ? c[0]! : null;
-};
+/** The way used without asking: the agent's only way. */
+export const onlyWay = (ways: readonly AgentWay[]): AgentWay | null => (ways.length === 1 ? ways[0]! : null);
 
 /** Enter on the second question: last time's way of this agent if it can be taken, else the first installed one. */
 export function wayDefault(ways: readonly AgentWay[], lastUsed: string | null): number | null {
@@ -208,10 +206,13 @@ export function wayLines(tool: string, ways: readonly AgentWay[], lastUsed: stri
   ];
 }
 
-/** `  Choose [1/2] (Enter = 1, in the terminal) : ` */
+/**
+ * `  Choose how [1/2] (Enter = 1, in the terminal) : ` — "how", so it never reads as the agent question again (F237:
+ * it now shows whenever an agent has two ways, right after the agent question).
+ */
 export function wayPrompt(ways: readonly AgentWay[], def: number | null): string {
   const nums = ways.map((_, i) => String(i + 1)).join("/");
-  return `  Choose [${nums}]${def === null ? "" : ` (Enter = ${def + 1}, ${ways[def]!.label})`} : `;
+  return `  Choose how [${nums}]${def === null ? "" : ` (Enter = ${def + 1}, ${ways[def]!.label})`} : `;
 }
 
 /** A number or Enter → the way (0-based); anything else → null. */

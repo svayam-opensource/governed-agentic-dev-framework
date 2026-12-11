@@ -96,6 +96,11 @@ export interface WorkFlowDeps {
    * agent's extension, you must get the user's permission"). True when it is now there.
    */
   readonly addVscodeExtension?: (id: string) => boolean;
+  /**
+   * Open a vendor's download page in the browser (F237) — only after the person's yes. False when nothing could open
+   * it; gov prints the address either way, because it never guesses whether a browser is there.
+   */
+  readonly openPage?: (url: string) => boolean;
   /** The environment, for reporting a missing key without ever reading its value. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -1519,7 +1524,23 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     }
     if (way.state === "installed" || justInstalled.has(way.kind)) return true;
     const what = wayPhrase(row.name, way);
-    if (way.state === "manual") { print(`  gov cannot install ${what} itself — install it from ${way.url ?? "the vendor's site"}, then run gov work again.`); return false; }
+    // A WAY GOV CANNOT INSTALL (F237, ruled 2026-12-11): with a yes, open the vendor's page, wait while the person
+    // installs it, and check again. gov never downloads or runs a vendor's app installer itself.
+    if (way.state === "manual") {
+      if (!way.url) { print(`  gov cannot install ${what} itself, and knows no page to get it from.`); return false; }
+      const open = (await deps.prompt(`  ${what} is not installed, and gov cannot install it. Open its download page? [Y/n] : `)).trim();
+      if (/^n(o)?$/i.test(open)) return false;
+      const opened = deps.openPage?.(way.url) ?? false;
+      print(`  ${opened ? "Opened" : "Open this page in your browser"}: ${way.url}`);
+      await deps.prompt(`  Install ${what}, then press Enter here : `);
+      const isHere = way.extensionId ? Boolean(deps.vscodeCli?.()) : Boolean(way.cmd && deps.hasTool?.(way.cmd));
+      if (!isHere) { print(`  ${what} is still not found here.`); return false; }
+      print(`  ✓ ${what} is here.`);
+      // A VS Code way still needs its extension — asked for next, with its own yes (and marked ready there).
+      if (way.extensionId) return ready(row, { ...way, state: "installed" });
+      justInstalled.add(way.kind);
+      return true;
+    }
     if (!deps.installAgent) { print(`  Install it with:  gov agent install ${row.id}`); return false; }
     const yes = (await deps.prompt(`  Install ${row.name} now? [Y/n] : `)).trim();
     if (/^n(o)?$/i.test(yes)) return false;
@@ -1531,6 +1552,19 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     justInstalled.add(way.kind);
     print(`  ✓ ${row.name} is ready.`);
     return true;
+  };
+
+  /**
+   * The chosen way made ready — or, when it is not (declined, or still missing), ANOTHER WAY of the same agent that is
+   * installed, offered with a yes (F237). Null when neither: the caller says so and shows the list again.
+   */
+  const readyWay = async (row: AgentRow, way: AgentWay): Promise<AgentWay | null> => {
+    if (await ready(row, way)) return way;
+    const other = row.ways.find((w) => w.kind !== way.kind && (w.state === "installed" || justInstalled.has(w.kind)));
+    if (!other) return null;
+    const yes = (await deps.prompt(`  Use ${wayPhrase(row.name, other)} instead? [Y/n] : `)).trim();
+    if (/^n(o)?$/i.test(yes)) return null;
+    return (await ready(row, other)) ? other : null;
   };
 
   /** The rows, with any CLI gov installed during this run counted as installed. */
@@ -1568,9 +1602,10 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
       // ENTER ON LAST TIME'S AGENT OPENS LAST TIME'S WAY — one key for a returning person (F232, condition 1).
       const way = raw.trim() === "" && last && last.row === i ? last.way : await chooseWay(row);
       if (!way) { misses++; continue; }
-      if (!(await ready(row, way))) { misses++; continue; }
-      decide("agent", way.kind, "asked", "gov-work:cli:work-flow", "runWorkFlow", { offered: rows.map((r) => r.launch), ways: row.ways.map((w) => w.kind), blocked });
-      const r = await start(way.kind);
+      const took = await readyWay(row, way);
+      if (!took) { misses++; continue; }
+      decide("agent", took.kind, "asked", "gov-work:cli:work-flow", "runWorkFlow", { offered: rows.map((r) => r.launch), ways: row.ways.map((w) => w.kind), blocked });
+      const r = await start(took.kind);
       if (r !== "blocked") return r;
       misses = 0;
     }
@@ -1622,8 +1657,9 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
       if (row && installed.length) {
         // Last time's way when it is here; else the only installed way; else the second question (F232).
         const kept = installed.find((w) => w.kind === lastUsed) ?? (installed.length === 1 && !needsWayQuestion(row.ways) ? installed[0]! : null);
-        const way = kept ?? await chooseWay(row);
-        if (way && (await ready(row, way))) {
+        const chosen = kept ?? await chooseWay(row);
+        const way = chosen ? await readyWay(row, chosen) : null;
+        if (way) {
           print(`  Opening ${kindPhrase(way.kind, row.ways)} — the only agent your organization approves.`);
           decide("agent", way.kind, "only-one", "gov-work:cli:work-flow", "runWorkFlow", { offered: row.ways.map((w) => w.kind) });
           return after(await start(way.kind));

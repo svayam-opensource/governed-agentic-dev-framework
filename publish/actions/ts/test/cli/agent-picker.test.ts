@@ -113,18 +113,26 @@ describe("the agent picker — how the chosen agent runs (F232)", () => {
       "    1) in the terminal   installed",
       "    2) in VS Code        installed",
     ]);
-    expect(wayPrompt(ways, wayDefault(ways, null))).to.equal("  Choose [1/2] (Enter = 1, in the terminal) : ");
+    expect(wayPrompt(ways, wayDefault(ways, null))).to.equal("  Choose how [1/2] (Enter = 1, in the terminal) : ");
     expect(resolveWayAnswer("2", ways, 0)).to.equal(1);
     expect(resolveWayAnswer("3", ways, 0)).to.equal(null);
   });
 
-  it("only one way can be taken (no VS Code, no Bob IDE): the second question is skipped", () => {
+  it("F237: two ways, only one here (no VS Code, no Bob IDE): still asked — the missing way is shown, Enter is the one here", () => {
     const c = waysOf(claude, (x) => x === "claude", { cli: null });
-    expect(needsWayQuestion(c)).to.equal(false);
-    expect(onlyWay(c)?.kind).to.equal("claude-code");
+    expect(needsWayQuestion(c)).to.equal(true);
+    expect(onlyWay(c)).to.equal(null);
+    expect(wayDefault(c, null)).to.equal(0);
     const b = waysOf(bob, (x) => x === "bob", { cli: null });
-    expect(b.map((w) => [w.kind, w.state])).to.deep.equal([["ibm-bob", "installed"], ["ibm-bob@editor", "manual"]]);
-    expect(onlyWay(b)?.kind, "the Bob IDE is listed with its download, never counted").to.equal("ibm-bob");
+    expect(b.map((w) => [w.kind, w.state, w.cmd])).to.deep.equal([["ibm-bob", "installed", "bob"], ["ibm-bob@editor", "manual", "bob-ide"]]);
+    expect(needsWayQuestion(b), "the Bob IDE is offered, with its download page").to.equal(true);
+    expect(wayDefault(b, null)).to.equal(0);
+  });
+
+  it("F237: an agent with ONE way in the catalog is never asked how", () => {
+    const one = [{ kind: "aider", label: "in the terminal", state: "installed" as const }];
+    expect(needsWayQuestion(one)).to.equal(false);
+    expect(onlyWay(one)?.kind).to.equal("aider");
   });
 
   it("a CLI gov can install counts as a way to take: Codex with VS Code here asks which", () => {
