@@ -62,13 +62,19 @@ command -v docker >/dev/null || { echo "os-tier.sh needs docker"; exit 2; }
 
 # THE EXACT ARTEFACT AN ADOPTER RECEIVES, not the working tree. `install.sh` installs a
 # package; testing anything else tests a different thing that happens to share a source tree.
-TARBALL="$(ls -t "$TS_DIR"/svayam-opensource-gov-*.tgz 2>/dev/null | head -1)"
-if [ -z "$TARBALL" ]; then
-  echo "${DIM}packing gov first…${RST}"
-  ( cd "$TS_DIR" && npm run build >/dev/null 2>&1 && npm pack >/dev/null 2>&1 )
-  TARBALL="$(ls -t "$TS_DIR"/svayam-opensource-gov-*.tgz | head -1)"
+#
+# ALWAYS PACKED FRESH, and named by what `npm pack` prints (PRJ-121 F242, Policy Owner ruling A 2026-12-12).
+# It used to take the newest `svayam-opensource-gov-*.tgz` already in the folder, and a tarball of gov 1.2.2
+# was committed there — so a local run on a fresh clone silently tested a release from September instead of
+# the code in front of you. `GOV_TARBALL=<path>` still names an artefact explicitly.
+if [ -n "${GOV_TARBALL:-}" ]; then
+  TARBALL="$GOV_TARBALL"
+else
+  echo "${DIM}packing gov…${RST}"
+  NAME="$(cd "$TS_DIR" && npm run build >/dev/null 2>&1 && npm pack 2>/dev/null | tail -1)"
+  TARBALL="${NAME:+$TS_DIR/$NAME}"
 fi
-[ -n "$TARBALL" ] || { echo "could not pack gov"; exit 2; }
+[ -n "$TARBALL" ] && [ -f "$TARBALL" ] || { echo "could not pack gov"; exit 2; }
 echo "${DIM}artefact: $(basename "$TARBALL")${RST}"
 
 # ── the Node cache ────────────────────────────────────────────────────────────
