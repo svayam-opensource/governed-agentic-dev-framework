@@ -28,11 +28,11 @@ C
 )" env GOV_PKG=/work/gov.tgz GOV_NODE_TARBALL=/work/node.tar.gz bash /src/install.sh
 
 # The checklist is the thing being protected; assert it actually arrived first.
-saw "the nine steps were shown"                      "9. [ ] Finish setting up this machine"
+saw "the steps were shown (F239: 1-6, then the org)"   "6. Configure git"
 saw "and the gate asked, rather than scrolling past" "Continue [Y/n] :"
 
 # THE PART THAT PROVES IT IS A GATE AND NOT A PRINTOUT: nothing downstream ran.
-never "no install started"          "Starting install"
+never "no install started"          "Step 1 — Install Node"
 absent "no private Node was fetched" "$HOME/.local/share/gov/node"
 absent "and gov is not on the PATH"  "$HOME/.local/bin/gov"
 saw   "it says how to come back"    "Nothing was installed."
@@ -49,7 +49,7 @@ C
 )" env GOV_PKG=/work/gov.tgz GOV_NODE_TARBALL=/work/node.tar.gz GOV_YES=1 bash /src/install.sh
 
 never "GOV_YES=1 is not asked to continue" "Continue [Y/n] :"
-saw   "it goes straight through"           "Starting install"
+saw   "it goes straight through"           "Step 1 — Install Node"
 
 # ASK WHETHER gov WORKS, NOT WHERE IT LANDED.
 #

@@ -131,7 +131,7 @@ export async function pickMany(io: PickerIo, spec: PickSpec): Promise<readonly n
 async function pick(io: PickerIo, spec: PickSpec, multi: boolean): Promise<readonly number[] | null> {
   if (spec.items.length === 0) return multi ? [] : null;   // nothing to choose from is not a question
   const color = spec.color ?? false;
-  if (spec.question) io.print(paint(spec.question, "bold", color));
+  if (spec.question) io.print(paint(spec.question, "ask", color));
   for (const l of spec.lead ?? []) io.print(l);
   if (arrowsAvailable(io.terminal, io.env ?? process.env)) {
     const r = await arrowPick(io.terminal!, spec, multi, io.onInterrupt ?? defaultInterrupt);
@@ -265,7 +265,7 @@ export function frame(spec: PickSpec, multi: boolean, cursor: number, selected: 
     const here = i === cursor;
     const box = multi ? (selected.has(i) ? "[x] " : "[ ] ") : "";
     const text = fit(`  ${here ? "❯" : " "} ${box}${it.detail ? `${it.label.padEnd(28)} ${it.detail}` : it.label}`);
-    lines.push(here ? paint(text, "cyan", color) : text);
+    lines.push(here ? paint(text, "ask", color) : text);
     for (const n of it.note ?? []) lines.push(paint(fit(`        ${n}`), "dim", color));
   });
   lines.push(paint(`  ${multi ? MULTI_HINT : SINGLE_HINT}`, "dim", color));

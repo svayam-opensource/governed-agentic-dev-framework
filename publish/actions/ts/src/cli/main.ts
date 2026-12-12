@@ -30,10 +30,15 @@ import { runSetup } from "../setup/setup-run.js";
 import type { SetupPreAnswers } from "../setup/interview.js";
 import { log, closeLog, cacheLogin, cachedLogin, phase } from "../log.js";
 import { readExistingOrgConfig, deriveOrgConfig } from "../setup/setup.js";
-import { interviewSummary } from "../setup/interview.js";
 import { parseTarget, preflight as createPreflight, explainFailure, findExistingGovernanceRepo, waitForTemplateContent, canAdoptExisting, archivePathFor, INHERITED_DIRS, cleanSlateEntries, strayRootEntries, PER_PROJECT_TOKENS, setupTokenValues, renderManifest, selectSetupContent, substituteTokens, leftoverTokens, type CreateIo, type ManifestLine } from "../setup/create.js";
 import { runMenu, type MenuContext, type MenuHandlers } from "./menu.js";
-import { runWorkFlow, myProjects, agentLaunchSpec, projectFromPath, kickoffPrompt, HEADLESS_EXEC, type AgentKind } from "./work-flow.js";
+import { realTerminalFor } from "./real-tty.js";
+import { vscodeCli } from "./agent-ways.js";
+
+/** Is `id` among VS Code's extensions? Read with VS Code's own command; unreadable → no. */
+const vscodeHasExt = (cli: string, id: string): boolean =>
+  (tryRunProcess(cli, ["--list-extensions"]) ?? "").split(/\r?\n/).some((l) => l.trim().toLowerCase() === id.toLowerCase());
+import { runWorkFlow, myProjects, agentLaunchSpec, helpTextOf, machineLabel, projectFromPath, kickoffPrompt, HEADLESS_EXEC, type AgentKind } from "./work-flow.js";
 import { autorunCommand } from "../autorun/command.js";
 import { recordStamp } from "../autorun/record.js";
 import { verifyAgentContext } from "../lifecycle/root-protocol.js";
@@ -41,7 +46,7 @@ import { credentialNotice, planCredentialWrites, credentialsPathFor, storedCrede
 import { snapshotGovernance } from "../lifecycle/governance-snapshot.js";
 import { signInOptions, signInPrompt, parseSignInChoice, afterSkip, apiKeyIntro, type SignInFacts, type SignInMethod } from "./sign-in-choice.js";
 import { askFns, type AskFns } from "./ask.js";
-import { reporter, useColor, wrap, type Reporter } from "./format.js";
+import { actLine, askLine, paint, reporter, useColor, wrap, type Reporter } from "./format.js";
 import { desktopHint, preferCli, browserCaveat } from "./desktop.js";
 /** One answer for the whole process: whether STDOUT can carry ANSI (#204). */
 const stdoutColor = (): boolean => useColor({ isTty: process.stdout.isTTY === true, env: process.env });
@@ -53,7 +58,7 @@ import { prjResolveGov, resolveFailureMessage } from "../resolve/resolve-gov.js"
 import { createNodeEnv, expandTilde } from "../resolve/node-env.js";
 import { createNodeRegistryStore } from "../resolve/registry-store.js";
 import { loadOrgConfigText } from "../config/work-root.js";
-import { ORG_CONFIG_SCHEMA_PATH, orgConfigLoadNotes, defaultWorkRoot, parseOrgConfig } from "../config/org-config.js";
+import { ORG_CONFIG_SCHEMA_PATH, orgConfigLoadNotes, parseOrgConfig } from "../config/org-config.js";
 import { GOVERNANCE_PATH, readPosture, readGovernance, frameworkOwners } from "../config/governance.js";
 import { checkCommand, renderForRepo } from "./check-verb.js";
 import { createNodeActionExecutor } from "../rules/checks/executor.js";
@@ -97,8 +102,9 @@ import { policyChecks } from "./diff-check-io.js";
 import { formatDiffChecks } from "../rules/diff-check.js";
 import { bumpVersion } from "../maintain/bump-version.js";
 import { doctor, formatDoctorReport } from "../maintain/doctor.js";
-import { planFixes, detectPackageManager, formatPlanNarrative, renderCommand, parseGrantedScopes, missingScopes, GH_SIGNED_IN_ARGS, GH_SCOPES_ARGS, wingetFailureLines, parseRegQueryPath, mergeWindowsPath } from "../maintain/fix-env.js";
-import { checklist, renderChecklist, checklistPreamble, statusSoFar, finalStatus, stepBanner, stepDone, itemForFix, type ChecklistFacts } from "./checklist.js";
+import { ideAgents, ideFail, ideJson, ideOpen, ideProjects, ideStatus, parseIdeArgs, type IdeResult } from "./ide-verb.js";
+import { planFixes, detectPackageManager, renderCommand, type FixStep, parseGrantedScopes, GH_SIGNED_IN_ARGS, GH_SCOPES_ARGS, wingetFailureLines, parseRegQueryPath, mergeWindowsPath } from "../maintain/fix-env.js";
+import { checklist, finalStatus, MACHINE_STEPS, machineStepOf, stepHeading, stepEnding } from "./checklist.js";
 import { checkDeps, formatDepsReport } from "../maintain/deps.js";
 import { publishGate, formatPublishGate } from "../maintain/publish.js";
 import { upgradePlan, formatUpgradePlan } from "../maintain/upgrade.js";
@@ -129,7 +135,7 @@ import { renderCodeowners, unresolvedTokens, POLICY_OWNER_PATHS } from "../confi
 import { resolveRoles, ROLE_LIST_PATH } from "../config/role-list.js";
 import { planAgentInstall } from "./agent-verb.js";
 import { bashStdin, fetchVerifyRun, httpsFetch, scriptStepLine } from "./vendor-script.js";
-import { adopterNextSteps, joinerNextSteps } from "./next-steps.js";
+import { adopterNextSteps, joinerNextSteps, closingLines } from "./next-steps.js";
 import { finishInPlace, landSetupChanges } from "../setup/in-place-land.js";
 import { firstPush, REMOTE_MOVED_HINT } from "../setup/first-push.js";
 import { cloneGovRepo, cloneFailedLines } from "../setup/clone-gov-repo.js";
@@ -138,6 +144,7 @@ import { parseArgv, flagStr, flagBool } from "./args.js";
 import { route, routeOrg, type CliContext, type CommandResult } from "./dispatch.js";
 import { orgAdd, orgUse } from "../resolve/org.js";
 import { PACKAGE_NAME } from "../package-identity.js";
+import { copyToClipboard } from "./clipboard.js";
 
 /** Run a command, swallowing failures (returns undefined). */
 /** Every `git`/`gh` probe in this file. Goes through the logged runner (run-process.ts), so a slow or
@@ -692,7 +699,7 @@ async function pauseBeforeLaunch(agent: string): Promise<void> {
   if (!process.stdin.isTTY) return;
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   try {
-    await new Promise<void>((resolve) => rl.question(`  Press Enter to start ${agent}… `, () => resolve()));
+    await new Promise<void>((resolve) => rl.question(askLine(`  Press Enter to start ${agent}… `), () => resolve()));
   } finally {
     rl.close();
   }
@@ -732,7 +739,7 @@ async function askYes(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false;         // nobody to ask; do not assume consent
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   try {
-    const a = await new Promise<string>((resolve) => rl.question(`  ${question} [Y/n] : `, resolve));
+    const a = await new Promise<string>((resolve) => rl.question(askLine(`  ${question} [Y/n] : `), resolve));
     return !/^n(o)?$/i.test(a.trim());
   } finally {
     rl.close();
@@ -756,7 +763,7 @@ const TEMPLATE_REPO = "svayam-opensource/governed-agentic-dev-framework";
 async function runCreateWorkspace(rawTarget: string, flags: Record<string, string | boolean>, preAnswers?: SetupPreAnswers): Promise<{ home: string; slug: string } | number> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   const ask = (q: string, def: string): Promise<string> =>
-    new Promise((res) => rl.question(def ? `  ${q} [${def}]: ` : `  ${q}: `, (a) => res(a.trim() || def)));
+    new Promise((res) => rl.question(askLine(def ? `  ${q} [${def}]: ` : `  ${q}: `), (a) => res(a.trim() || def)));
   const quietGh = (args: readonly string[]): string | null => {
     try { return runProcess("gh", [...args], { pgm: "gov-work:cli:main" }).trim(); }
     catch { return null; }                        // a 404 while the template copies is EXPECTED, not news
@@ -1261,12 +1268,20 @@ export async function runSetupCommand(
       });
       const remoteMoved = push?.kind === "remote-moved";
 
-      for (const line of renderManifest(manifest, [
-        "framework/ — the framework's, replaced on upgrade   ·   policies/ — yours",
-        "agent/session-protocol.md                          — what your agents read at session start",
-        "gov                                                — the interactive front door",
-        ...(activeNote ? [activeNote] : []),
-      ])) process.stdout.write(`${line}\n`);
+      // F239 (2026-12-11): from the first-run interview this is step 9's sub-steps — only what needs the person's
+      // attention (a ⚠ line) and where it was pushed; the full manifest and its "Next:" block are `gov setup`'s own.
+      const manifestLines = pre
+        // Kept: every ⚠, and what earlier rulings require setup to SAY — the preferences file it made (2026-09-22), what it
+        // removed from the template, the agent decision and the checks it recorded, CODEOWNERS, the commit. Dropped: the
+        // lines the ✓s after it repeat (Created, Registered) and the plumbing (Seeded, Swept, Compiled).
+        ? manifest.filter((m) => !["Created", "Registered", "Seeded", "Swept", "Compiled"].includes(m.what)).map((m) => `  \u2192 ${m.what.replace(/^\u26a0 /, "\u26a0 ").toLowerCase()} ${m.detail}`)
+        : renderManifest(manifest, [
+          "framework/ — the framework's, replaced on upgrade   ·   policies/ — yours",
+          "agent/session-protocol.md                          — what your agents read at session start",
+          "gov                                                — the interactive front door",
+          ...(activeNote ? [activeNote] : []),
+        ]);
+      for (const line of manifestLines) process.stdout.write(`${line}\n`);
       // STOP, rather than close as though the org were set up: its configuration exists only in this clone.
       if (remoteMoved) {
         process.stderr.write(`gov setup: nothing was pushed — ${REMOTE_MOVED_HINT}.\n`);
@@ -1285,22 +1300,10 @@ export async function runSetupCommand(
         (l) => process.stdout.write(`${l}\n`),
       );
 
-      // THE CLOSING BLOCK, only on the interviewed path. Every question the adopter
-      // answered was abstract — a name, a slug, a branch — and this is the only place
-      // they learn where those answers ended up. Addresses, not adjectives: each line
-      // names a thing that now exists and how to reach it.
+      // THE CLOSING BLOCK moved (F239, 2026-12-11): the first-run run ends with its own greeting (closingLines), which
+      // names the workspace; the "Thank you … final configuration" block repeated it. The phase marker stays.
       if (pre) {
-        const written = readExistingOrgConfig(cfgText);
-        const [pOrg, pRepo] = (positional[0] ?? "/").split("/");
-        const base = `https://github.com/${pOrg}/${pRepo}`;
-        for (const line of interviewSummary({
-          repoUrl: base,
-          localPath: createdHome,
-          // A REAL URL, not the `#org-config.yaml` fragment the design sketch used:
-          // a fragment on a repo page scrolls nowhere. This one opens the file.
-          configUrl: `${base}/blob/${written.defaultBranch || "main"}/org-config.yaml`,
-          projectsPath: defaultWorkRoot(written.orgSlug ?? "") || path.join(os.homedir(), ".gov"),
-        })) process.stdout.write(`${line}\n`);
+        const [pOrg] = (positional[0] ?? "/").split("/");
         phase("adopt-done", "gov-work:cli:main", { org: pOrg ?? null });     // "what now exists": the walk's step 4 ends (#276)
       }
     }
@@ -1323,7 +1326,8 @@ export async function runSetupCommand(
       });
       if (landed !== 0) return landed;
     }
-    if (rc === 0) process.stdout.write("\nNext: run `gov app setup` so checks in your code repos can read the governance rules.\n");
+    // From the first-run interview the greeting carries this as a note (F239); `gov setup` typed by hand still says it.
+    if (rc === 0 && !pre) process.stdout.write("\nNext: run `gov app setup` so checks in your code repos can read the governance rules.\n");
     return rc;
   }
 }
@@ -1442,6 +1446,15 @@ export async function runFirstRunIfNeeded(
         // ANSWERED IS THE QUESTION, not "answered with at least one" — `none` ticks 8b too.
         agentsChosen: readAuthorizedAgents(policy).kind !== "unset",
       }), stdoutColor());
+    },
+    // F239 (2026-12-11): the closing greeting replaces finalStatus and the next-steps blocks.
+    closing: (role) => {
+      const r = prjResolveGov(createNodeEnv());
+      const text = r.ok && fsSync.existsSync(path.join(r.home, "org-config.yaml"))
+        ? fsSync.readFileSync(path.join(r.home, "org-config.yaml"), "utf8") : null;
+      const c = text ? loadOrgConfigText(text) : null;
+      const slug = (c?.orgSlug ?? "").toLowerCase();
+      return closingLines({ role, orgName: c?.orgName ?? null, workspacePath: r.ok ? r.home : null, projectsPath: slug ? `~/.gov/${slug}/projects` : null }, stdoutColor());
     },
     adopterNextSteps: () => {
       const r = prjResolveGov(createNodeEnv());
@@ -1733,6 +1746,26 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
     // The three facts the agent menu needs (#195): what is on PATH, what keys are
     // set (presence only — never the value), and what this org has approved.
     hasTool: (cmd: string) => tryRun(cmd, ["--version"]) !== undefined,
+    // VS Code, for the agents' "in VS Code" way (F232) — found inside the app when `code` is not on PATH.
+    vscodeCli: () => vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME),
+    vscodeHasExtension: (id: string) => {
+      const cli = vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME);
+      return Boolean(cli && vscodeHasExt(cli, id));
+    },
+    // F237: a vendor's download page, only after the person's yes. The platform's own opener; the caller prints the
+    // address either way.
+    openPage: (url: string) => {
+      const [cmd, args] = process.platform === "darwin" ? ["open", [url]] as const
+        : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] as const
+          : ["xdg-open", [url]] as const;
+      return okProcess(cmd, args, { pgm: "gov-work:cli:main", fn: "openPage" });
+    },
+    machine: machineLabel(process.platform, process.arch),
+    // Only ever called after the person's yes (work-flow.ts `ready`).
+    addVscodeExtension: (id: string) => {
+      const cli = vscodeCli((c) => tryRun(c, ["--version"]) !== undefined, (p) => fsSync.existsSync(p), process.platform, process.env.HOME);
+      return Boolean(cli && okProcess(cli, ["--install-extension", id], { pgm: "gov-work:cli:main", fn: "vscode-extension" }) && vscodeHasExt(cli, id));
+    },
     env: process.env,
     approvedAgents: () => parseAuthorizedAgents(fs.readFile(path.join(resolved.home, GOVERNANCE_PATH))),
     // The joiner's ordinary case: nothing installed, and the org already chose what
@@ -1855,7 +1888,13 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         }
       }
 
-      const s = agentLaunchSpec(agent, cwd, inject);
+      // THE STORED KEY IS LOADED BEFORE THE LAUNCH IS CHOSEN (F196): whether IBM Bob runs `-p` or interactive depends
+      // on whether its key is present, so loading it afterwards would pick the wrong route for a key gov stored.
+      const credEnv = AGENT_CATALOG.find((a) => a.id === agent)?.credentialEnv;
+      // A LATER SESSION GETS THE KEY TOO. It used to start without it whenever the person had not exported it
+      // themselves — so a key pasted once was gone the moment gov exited (walk, 2026-09-21).
+      if (credEnv) loadStoredKey(agent, AGENT_CATALOG.find((a) => a.id === agent)?.tool ?? agent, credEnv, config.agentWorkRoot, me ?? "", process.stderr);
+      const s = agentLaunchSpec(agent, cwd, inject, process.env, AGENT_CATALOG, fsSync.existsSync, process.platform, helpTextOf);
       // NO SILENT SHELL (#199). An agent gov cannot start is said out loud, with the directory, so
       // the person can start it themselves. Substituting a shell here is what let five approved
       // agents report a successful start and open a bare prompt instead.
@@ -1909,13 +1948,23 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         // that has no such file, not the primary route.
         const harness = harnessFileFor(agent);
         process.stderr.write("\n");
-        if (harness) {
+        if (s.clipboardPrompt) {
+          // F236 (ruled 2026-12-10): this release cannot take the first message, so it opens with nothing to send.
+          const cp = s.clipboardPrompt;
+          process.stderr.write(`${r1.step(`This version of ${cp.tool} cannot take gov's first message, so it opens empty.`)}\n`);
+          if (copyToClipboard(s.promptToPaste)) {
+            process.stderr.write(`${r1.act(`The session-start protocol is on your clipboard. Paste it into ${cp.tool} and press Enter.`)}\n`);
+          } else {
+            process.stderr.write(`${r1.act(`Paste this into ${cp.tool} as your first message and press Enter:`)}\n\n${s.promptToPaste}\n\n`);
+          }
+          if (cp.updateHint) process.stderr.write(`${r1.step(`Updating ${cp.tool} removes this step: ${cp.updateHint}`)}\n`);
+        } else if (harness) {
           process.stderr.write(`${r1.step(`${agent} reads ${harness} in this project, and it carries the session-start protocol.`)}\n`);
-          process.stderr.write(`${r1.step("Say anything to begin — the protocol runs before it answers you.")}\n`);
-          if (saved) process.stderr.write(`${r1.step(`If it does not, paste ${saved} as your first message.`)}\n`);
+          process.stderr.write(`${r1.act("Say anything to begin — the protocol runs before it answers you.")}\n`);
+          if (saved) process.stderr.write(`${r1.act(`If it does not, paste ${saved} as your first message.`)}\n`);
         } else {
           process.stderr.write(`${r1.step(`gov has no instructions file for ${agent}, so nothing governs its session yet.`)}\n`);
-          process.stderr.write(`${r1.step("Paste this as your first message — it runs the session-start protocol:")}\n\n`);
+          process.stderr.write(`${r1.act("Paste this as your first message — it runs the session-start protocol:")}\n\n`);
           process.stderr.write(`${s.promptToPaste}\n\n`);
           if (saved) process.stderr.write(`${r1.step(`Saved to ${saved} — ${agent} may be able to read it directly.`)}\n`);
         }
@@ -1939,10 +1988,7 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
       // correctly and then launched the agent without it — and gov's output is identical
       // either way, because storing and passing are different acts and only one of them shows.
       // The env var's PRESENCE is recorded, never its value (no secret in a log).
-      const credEnv = AGENT_CATALOG.find((a) => a.id === agent)?.credentialEnv;
-      // A LATER SESSION GETS THE KEY TOO. It used to start without it whenever the person had not exported it
-      // themselves — so a key pasted once was gone the moment gov exited (walk, 2026-09-21).
-      if (credEnv) loadStoredKey(agent, AGENT_CATALOG.find((a) => a.id === agent)?.tool ?? agent, credEnv, config.agentWorkRoot, me ?? "", process.stderr);
+      // (the stored key was loaded above, before the launch was chosen)
       // `args` WENT IN UNREDACTED while every other logged invocation passed through `redactArgv`
       // (run-process.ts). For eight of ten agents `args` is the whole session-start prompt, so anything a prompt
       // carries went to the log with it — and the inconsistency was invisible, because this is the one place that
@@ -1954,18 +2000,48 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         ...(credEnv ? { credentialEnv: credEnv, credentialPresent: Boolean(process.env[credEnv]) } : {}),
       });
       closeLog();                              // spawnSync blocks until the agent exits; flush first
+      // THE AGENT'S EXTENSION IS NEVER ADDED HERE (Policy Owner, 2026-12-10: ask first). The picker asks and adds it;
+      // a launch that skipped the picker (--agent=, work.agent.ask never) only SAYS it is missing.
+      const extMissing = Boolean(s.ensureExtension && !vscodeHasExt(s.ensureExtension.cli, s.ensureExtension.id));
+      if (extMissing) {
+        process.stderr.write(`  ${s.ensureExtension!.id} is not in VS Code, so the agent will not be there. Add it from VS Code's Extensions view.\n`);
+      }
       if (s.detached) {
         // A desktop agent (`code`, `cursor`) is a .cmd shim on Windows — resolved like every other spawn (#223).
-        let dp: SpawnPlan;
-        try { dp = planSpawn(s.cmd, s.args); } catch (e) { process.stderr.write(`  ${(e as Error).message}\n`); return 1; }
-        spawn(dp.file, [...dp.args], { cwd, stdio: "ignore", detached: true, ...(dp.verbatim ? { windowsVerbatimArguments: true } : {}) }).unref();
+        const detach = (cmd: string, args: readonly string[]): boolean => {
+          let dp: SpawnPlan;
+          try { dp = planSpawn(cmd, args); } catch (e) { process.stderr.write(`  ${(e as Error).message}\n`); return false; }
+          spawn(dp.file, [...dp.args], { cwd, stdio: "ignore", detached: true, ...(dp.verbatim ? { windowsVerbatimArguments: true } : {}) }).unref();
+          return true;
+        };
+        if (!detach(s.cmd, s.args)) return 1;
+        // THE AGENT'S PANEL, WITH THE PROTOCOL FILLED IN (PRJ-121 F234, Policy Owner 2026-12-10). VS Code opened on its
+        // own default chat and the protocol waited for a first message nobody had been told to type. The link is
+        // handled by the window that has focus, so it goes once the project's window has had time to open.
+        if (s.openUrl && !extMissing) {
+          await new Promise((r) => setTimeout(r, 3000));
+          if (detach(s.openUrl.cli, ["--open-url", s.openUrl.url])) {
+            const r3 = reporter(stdoutColor());
+            process.stderr.write(`\n${r3.step(`${AGENT_CATALOG.find((a) => a.id === agent.slice(0, agent.indexOf("@")))?.tool ?? agent} opens in VS Code with the session-start prompt filled in.`)}\n`);
+            process.stderr.write(`${r3.act("Press Enter in its panel to send it — the protocol runs first.")}\n`);
+          }
+        }
         return 0;
       }
 
       const runIt = (args: readonly string[]): { status: number; error: boolean; ms: number } => {
         const at = Date.now();
-        const rr = { status: runInteractive(s.cmd, [...args], { cwd, pgm: "gov-work:cli:main", fn: "agent-launch", meta: { agent: s.cmd } }) };
-        return { status: rr.status, error: rr.status !== 0, ms: Date.now() - at };
+        // THE REAL TERMINAL, NOT ITS ALIAS (PRJ-121 F231). The installer runs inside `curl … | bash`, so it can only
+        // hand gov a terminal by `gov < /dev/tty`. Claude Code (a Bun program) then died at once on macOS —
+        // `EINVAL: invalid argument, kqueue` — because kqueue will not watch the /dev/tty alias. The device behind
+        // it (/dev/ttys003) is what a shell gives an agent, and it works; so the agent gets that.
+        const tty = realTerminalFor(0);
+        try {
+          const rr = { status: runInteractive(s.cmd, [...args], { cwd, pgm: "gov-work:cli:main", fn: "agent-launch", meta: { agent: s.cmd, ...(tty ? { stdin: tty.path } : {}) }, ...(tty ? { spawn: { stdio: [tty.fd, "inherit", "inherit"] } } : {}) }) };
+          return { status: rr.status, error: rr.status !== 0, ms: Date.now() - at };
+        } finally {
+          if (tty) try { fsSync.closeSync(tty.fd); } catch { /* closed with the process */ }
+        }
       };
 
       // A ONE-SHOT FIRST MESSAGE IS READ AS IT RUNS, NOT HIDDEN (PRJ-121, 2026-09-22). An agent with `resume`
@@ -1991,7 +2067,14 @@ function buildWorkDeps(me: string | null): Omit<Parameters<typeof runWorkFlow>[0
         s.resume ? await runCapture(args) : runIt(args);
 
       let r: { status: number; error: boolean; ms: number; out?: string } = await firstRun(s.args);
-      if (r.error) { process.stderr.write(`  could not launch '${s.cmd}' — is it installed and on PATH?\n`); return 1; }
+      // SAY WHICH FAILURE IT WAS (F231). Every non-zero exit used to print "is it installed and on PATH?" — so a
+      // Claude Code that started and then crashed was reported as missing. 127 is gov's "not found" (run-process).
+      if (r.error) {
+        process.stderr.write(r.status === 127
+          ? `  could not launch '${s.cmd}' — is it installed and on PATH?\n`
+          : `  '${s.cmd}' started and then stopped with exit status ${r.status} — its own message above says why.\n`);
+        return 1;
+      }
 
       // AN ACCOUNT, NOT A FIRST RUN (F24, 2026-10-08). IBM Bob exited "Your Free trial has expired … Upgrade your plan
       // to continue", and the first-run text below called it "accepting a licence, or signing in" and offered to open
@@ -2121,7 +2204,7 @@ export async function runAgentInstall(argv: readonly string[]): Promise<number> 
   if (!plan.ok) { process.stdout.write(`  ${plan.message}\n`); return 1; }
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(q, res));
+  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
   try {
     return await performAgentInstallReal(plan, askFns(rl, prompt)) ? 0 : 1;
   } finally { rl.close(); }
@@ -2247,7 +2330,7 @@ export async function runRulesPropose(argv: readonly string[]): Promise<number> 
   if (typeof at === "number") return at;
   const git = (repo: string, args: readonly string[]) => tryRun("git", ["-C", repo, ...args]) ?? null;
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(q, res));
+  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
   try {
     const ask = askFns(rl, prompt);
     const r = await rulesPropose({
@@ -2422,6 +2505,156 @@ export async function runCheck(argv: readonly string[]): Promise<number> {
   return r.code;
 }
 
+/**
+ * THE MACHINE FACTS `gov doctor` CHECKS — git, gh, the GitHub sign-in and its scopes, git's identity, the resolved
+ * workspace and gov's own version. One function, read by `gov doctor` and by `gov ide status` (PRJ-121 F197,
+ * 2026-12-02: "reuse gov doctor's checks, do not re-implement them"), so an IDE and a terminal cannot disagree
+ * about whether this machine is ready.
+ */
+function probeMachine(env: ReturnType<typeof createNodeEnv>, fs: ReturnType<typeof createNodeFs>) {
+  const resolve = prjResolveGov(env);
+  let cliVersion = "unknown";
+  try {
+    const pkg = fs.readFile(fileURLToPath(new URL("../../../package.json", import.meta.url)));
+    if (pkg) cliVersion = (JSON.parse(pkg) as { version?: string }).version ?? "unknown";
+  } catch {
+    /* leave "unknown" */
+  }
+  const gitPresent = tryRun("git", ["--version"]) !== undefined;
+  // NOT GUARDED BY `gitPresent`, which is captured before the run and stays false
+  // on a machine where `--fix` installs git a moment later. That stale capture
+  // disabled this probe for the rest of the command, so the identity step could
+  // succeed and the checklist would still report it undone — the third time in
+  // this issue that a value was read before the step that changes it.
+  // `git config --get` simply fails when git is absent, which is the same answer.
+  const gitCfg = (k: string): string | null => {
+    const v = tryRun("git", ["config", "--global", "--get", k]);
+    return v && v.trim() ? v.trim() : null;
+  };
+  const gitIdentity = gitPresent ? { name: gitCfg("user.name"), email: gitCfg("user.email") } : undefined;
+  const ghPresent = tryRun("gh", ["--version"]) !== undefined;
+  // Installed and signed-in are different facts; only the second predicts whether
+  // the next GitHub call works (#186).
+  // CAN GOV ACT ON GITHUB — `gh api user`, not `gh auth status` (adoption walk #2): the latter fails when ANY
+  // stored account is stale, while the active token works. The scopes come from the same endpoint's headers.
+  const ghStatus = ghPresent ? ((): string | null => {
+    try { return runProcess("gh", [...GH_SCOPES_ARGS], { pgm: "gov-work:cli:main" }); }
+    catch { return null; }
+  })() : null;
+  const ghAuthed = ghPresent && okProcess("gh", [...GH_SIGNED_IN_ARGS], { pgm: "gov-work:cli:main" });
+  const ghScopes = ghAuthed && ghStatus ? parseGrantedScopes(ghStatus) : null;
+  return { resolve, cliVersion, gitPresent, gitCfg, gitIdentity, ghPresent, ghAuthed, ghScopes };
+}
+
+/** The distribution id from /etc/os-release, lowercased, or null — Fedora and Rocky both use `dnf` but need different plans. */
+function readOsId(): string | null {
+  try {
+    const m = /^ID=("?)([^"\n]+)\1/m.exec(fsSync.readFileSync("/etc/os-release", "utf8"));
+    return m?.[2]?.toLowerCase() ?? null;
+  } catch { return null; }
+}
+
+/**
+ * `gov ide …` — the JSON contract IDE plugins speak (PRJ-121 F197; approved by the Policy Owner, 2026-12-02).
+ * The calls themselves are ide-verb.ts; this is only their wiring to the real machine.
+ *
+ * STDOUT IS THE CONTRACT, SO NOTHING ELSE MAY REACH IT. `open` runs `gov seed` / `gov join` in-process, and those
+ * print to stdout as they always have. Rather than teach every verb a quiet mode, stdout is pointed at stderr for
+ * the whole call and the one JSON line is written through the real stdout at the end — so a progress line added
+ * to any verb, years from now, cannot break every IDE at once.
+ */
+export async function runIde(argv: readonly string[]): Promise<number> {
+  const stdout = process.stdout.write.bind(process.stdout);
+  const real = process.stdout.write;
+  process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) =>
+    (process.stderr.write as (c: string | Uint8Array, ...r: unknown[]) => boolean)(chunk, ...rest)) as typeof process.stdout.write;
+  let r: IdeResult;
+  try {
+    r = await ideCall(argv.slice(1));
+  } catch (e) {
+    log("error", "gov ide failed", "gov-work:cli:main", "runIde", { message: (e as Error)?.message ?? String(e) });
+    r = ideFail(1, { code: "internal", message: `gov ide: ${(e as Error)?.message ?? String(e)}` });
+  } finally {
+    process.stdout.write = real;
+  }
+  stdout(`${ideJson(r)}\n`);
+  return r.exit;
+}
+
+async function ideCall(args: readonly string[]): Promise<IdeResult> {
+  const call = parseIdeArgs(args);
+  if ("exit" in call) return call;
+  const fs = createNodeFs();
+  const env = createNodeEnv();
+  const hasTool = (cmd: string): boolean => tryRun(cmd, ["--version"]) !== undefined;
+  const noOrg = (): IdeResult => ideFail(1, {
+    code: "no-org",
+    message: "No organization is set up on this machine yet. Adopting or joining one happens in a terminal.",
+    fix: "gov",
+  });
+
+  if (call.call === "status") {
+    const m = probeMachine(env, fs);
+    const login = m.ghAuthed ? (tryRun("gh", [...GH_SIGNED_IN_ARGS])?.trim() || null) : null;
+    const cfgText = m.resolve.ok ? fs.readFile(path.join(m.resolve.home, "org-config.yaml")) : null;
+    const cfg = cfgText ? loadOrgConfigText(cfgText) : null;
+    const home = m.resolve.ok ? m.resolve.home : null;
+    // The workspace rows are doctor's own; the network rows (branch protection, the GitHub App, the check
+    // workflows) are left to `gov doctor`, because a sidebar asks this every time it opens and must answer fast.
+    const report = doctor({
+      gitPresent: m.gitPresent, ghPresent: m.ghPresent, ghAuthenticated: m.ghAuthed, ghScopes: m.ghScopes,
+      gitIdentity: m.gitIdentity, resolve: m.resolve, activeOrg: env.readActiveOrg(),
+      registeredOrgs: (() => { try { return createNodeRegistryStore().readHomes().map((h) => h.org); } catch { return []; } })(),
+      cliVersion: m.cliVersion, workspaceChecked: m.resolve.ok,
+      contentVersion: home ? (fs.readFile(path.join(home, "VERSION"))?.trim() ?? null) : undefined,
+      orgConfigText: cfgText,
+      ...(home && cfgText !== null ? {
+        governanceText: fs.readFile(path.join(home, GOVERNANCE_PATH)),
+        orgConfigSchemaText: fs.readFile(path.join(home, ORG_CONFIG_SCHEMA_PATH)),
+      } : {}),
+    });
+    const plan = planFixes(
+      { gitPresent: m.gitPresent, ghPresent: m.ghPresent, ghAuthenticated: m.ghAuthed, platform: process.platform, osId: readOsId(), ghScopes: m.ghScopes, gitIdentity: m.gitIdentity },
+      detectPackageManager((n) => tryRun(n, ["--version"]) !== undefined),
+    );
+    return ideStatus({
+      govVersion: readCliVersion(), login,
+      org: home && cfg ? { name: cfg.orgName || null, githubOrg: cfg.githubOrg, workspace: home } : null,
+      report, plan,
+    });
+  }
+
+  if (call.call === "agents") {
+    const r = prjResolveGov(env);
+    if (!r.ok) return noOrg();
+    return ideAgents({ approved: parseAuthorizedAgents(fs.readFile(path.join(r.home, GOVERNANCE_PATH))), hasTool, env: process.env });
+  }
+
+  // projects / open: the `gov work` deps, with every way of asking or launching closed off — the contract never
+  // prompts, and `open` stops at "ready" (it is `gov work --no-launch`); the IDE opens the agent itself.
+  const me = tryRun("gh", [...GH_SIGNED_IN_ARGS])?.trim() || null;
+  rememberLogin(me);
+  const base = buildWorkDeps(me);
+  if (!base) return noOrg();
+  const deps: Parameters<typeof runWorkFlow>[0] = {
+    ...base,
+    ask: neverAsks,
+    // A question would hang the IDE. The one the flow can still reach (recording a fork mapping after a failed
+    // seed) is answered "no", which leaves org-config.yaml alone — the same as a person declining.
+    prompt: async (q) => { process.stderr.write(`${q}(no terminal: answered no)\n`); return ""; },
+    print: (l) => process.stderr.write(`${l}\n`),
+    launch: async () => { throw new Error("gov ide never launches an agent — the IDE opens it"); },
+    installAgent: () => false,
+  };
+  if (call.call === "projects") return ideProjects(deps, { checkAccess: call.checkAccess });
+  return ideOpen(deps, call, {
+    verifyHarness: (dir, rel) => {
+      const v = verifyAgentContext(fs, dir, rel);
+      return v.ok ? { ok: true, at: v.at } : { ok: false, at: v.at, why: v.why };
+    },
+  });
+}
+
 export async function runWork(argv: readonly string[]): Promise<number> {
   const flagOf = (name: string): string | undefined => {
     const eq = argv.find((a) => a.startsWith(`--${name}=`));
@@ -2449,7 +2682,7 @@ export async function runWork(argv: readonly string[]): Promise<number> {
   const interactive = process.stdin.isTTY === true;
   // Prompts and progress go to STDERR; stdout is reserved for `--print-prompt`'s single line.
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(q, res));
+  const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
   try {
     return await runWorkFlow(
       { ...deps, prompt, print: (l) => process.stderr.write(`${l}\n`), color: stderrColor(), ask: askFns(rl, prompt) },
@@ -2589,7 +2822,7 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       return 1;
     }
     if (sub === "path") { process.stdout.write(`${loaded.file}\n`); return 0; }
-    if (sub === "list") { for (const l of formatPreferences(loaded.prefs, loaded.file)) process.stdout.write(`${l}\n`); return 0; }
+    if (sub === "list") { for (const l of formatPreferences(loaded.prefs, loaded.file, stdoutColor())) process.stdout.write(`${l}\n`); return 0; }
 
     const key = parsed.positionals[1];
     const spec = key ? specFor(key) : undefined;
@@ -2601,14 +2834,14 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       }
       if (sub === "reset") {
         savePreference(loaded.file, loaded.prefs, key, undefined);
-        process.stdout.write(`  ${key} → ${String(spec.def ?? "—")}  (gov's default)\n`);
+        process.stdout.write(`  ${paint("✓", "mark", stdoutColor())} ${key} = ${String(spec.def ?? "—")}  (gov's default)\n`);
         return 0;
       }
       const typed = parsed.positionals.slice(2).join(" ");
       const got = coerce(spec, typed);
       if ("error" in got) { process.stderr.write(`gov preferences: ${got.error}\n`); return 2; }
       savePreference(loaded.file, loaded.prefs, key, got.value);
-      process.stdout.write(`  ${key} → ${String(got.value ?? "—")}  (yours)\n`);
+      process.stdout.write(`  ${paint("✓", "mark", stdoutColor())} ${key} = ${String(got.value ?? "—")}  (yours)\n`);
       return 0;
     }
     process.stderr.write(`gov preferences: unknown subcommand '${sub}' — list · set · reset · path\n`);
@@ -2785,42 +3018,12 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
   if (parsed.command === "self-update") return selfUpdateCommand(parsed.positionals, parsed.flags);
 
   if (parsed.command === "doctor") {
-    const resolve = prjResolveGov(env);
-    let cliVersion = "unknown";
-    try {
-      const pkg = fs.readFile(fileURLToPath(new URL("../../../package.json", import.meta.url)));
-      if (pkg) cliVersion = (JSON.parse(pkg) as { version?: string }).version ?? "unknown";
-    } catch {
-      /* leave "unknown" */
-    }
+    const { resolve, cliVersion, gitPresent, gitIdentity, ghPresent, ghAuthed, ghScopes } = probeMachine(env, fs);
     const doctorHomeOverride = flagStr(parsed.flags, "gov-home") ?? process.env.PRJ_GOV_HOME;
     const home = doctorHomeOverride ? path.resolve(expandTilde(doctorHomeOverride)) : resolve.ok ? resolve.home : process.cwd();
     // The prerequisite report `deps` used to print — same probe, same per-OS install hints, now in the one
     // place a person looks when something is wrong.
     const depsReport = checkDeps((n) => tryRun(n, ["--version"]) !== undefined, process.platform);
-    const gitPresent = tryRun("git", ["--version"]) !== undefined;
-    // NOT GUARDED BY `gitPresent`, which is captured before the run and stays false
-    // on a machine where `--fix` installs git a moment later. That stale capture
-    // disabled this probe for the rest of the command, so the identity step could
-    // succeed and the checklist would still report it undone — the third time in
-    // this issue that a value was read before the step that changes it.
-    // `git config --get` simply fails when git is absent, which is the same answer.
-    const gitCfg = (k: string): string | null => {
-      const v = tryRun("git", ["config", "--global", "--get", k]);
-      return v && v.trim() ? v.trim() : null;
-    };
-    const gitIdentity = gitPresent ? { name: gitCfg("user.name"), email: gitCfg("user.email") } : undefined;
-    const ghPresent = tryRun("gh", ["--version"]) !== undefined;
-    // Installed and signed-in are different facts; only the second predicts whether
-    // the next GitHub call works (#186).
-    // CAN GOV ACT ON GITHUB — `gh api user`, not `gh auth status` (adoption walk #2): the latter fails when ANY
-    // stored account is stale, while the active token works. The scopes come from the same endpoint's headers.
-    const ghStatus = ghPresent ? ((): string | null => {
-      try { return runProcess("gh", [...GH_SCOPES_ARGS], { pgm: "gov-work:cli:main" }); }
-      catch { return null; }
-    })() : null;
-    const ghAuthed = ghPresent && okProcess("gh", [...GH_SIGNED_IN_ARGS], { pgm: "gov-work:cli:main" });
-    const ghScopes = ghAuthed && ghStatus ? parseGrantedScopes(ghStatus) : null;
     // The workspace's org-config, read ONCE: doctor reports the keys gov ignores in it, and the protection
     // probe needs it to know which repo and branch framework-specification.md §7.3 is about.
     const doctorCfgText = (!!doctorHomeOverride || resolve.ok) ? fs.readFile(path.join(home, "org-config.yaml")) : null;
@@ -2909,7 +3112,9 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       // The set-up breadcrumb (#391) — the trail, never the code.
       setupTrail: setupTrailDiagnostic(loadSetupState()),
     });
-    for (const line of formatDoctorReport(report, stdoutColor())) process.stdout.write(`${line}\n`);
+    // F239 (2026-12-11): `--fix` does not print the full report first — the installer hands over to it, and the
+    // person reads steps 3–6, not a diagnostic table. `gov doctor` alone still prints it.
+    if (!parsed.flags["fix"]) for (const line of formatDoctorReport(report, stdoutColor())) process.stdout.write(`${line}\n`);
 
     // `--fix` (#186): act on the report instead of leaving the reader to translate
     // hints into commands for a package manager they may not have. Interactive by
@@ -2918,46 +3123,36 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
     if (parsed.flags["fix"]) {
       // /etc/os-release is the only reliable way to tell Fedora from Rocky, and they
       // need different plans despite sharing `dnf`.
-      const osId = ((): string | null => {
-        try {
-          const m = /^ID=("?)([^"\n]+)\1/m.exec(fsSync.readFileSync("/etc/os-release", "utf8"));
-          return m?.[2]?.toLowerCase() ?? null;
-        } catch { return null; }
-      })();
+      const osId = readOsId();
       const plan = planFixes(
         { gitPresent, ghPresent, ghAuthenticated: ghAuthed, platform: process.platform, osId, ghScopes, gitIdentity },
         detectPackageManager((n) => tryRun(n, ["--version"]) !== undefined),
       );
-      // THE WHOLE THING, BEFORE ANY OF IT (#186). An adopter met these one surprise
-      // at a time and could not tell how far along they were. Derived from what gov
-      // can see, never from a progress file: two processes writing one would
-      // disagree, and a stale tick is worse than none.
-      const facts = (): ChecklistFacts => ({
-        gitPresent, ghPresent, ghAuthenticated: ghAuthed,
-        ghScopesOk: Boolean(ghScopes && missingScopes(ghScopes).length === 0),
-        gitIdentityOk: Boolean(gitIdentity?.name && gitIdentity.email),
-        workspaceResolves: resolve.ok,
-        orgActive: env.readActiveOrg(),
-        workspacePath: resolve.ok ? resolve.home : null,
-        orgSlug: null,
-        role: null,
-        installCmd: plan.steps.length
-          ? {
-              git: plan.steps.find((s) => s.fixes === "git") ? renderCommand(plan.steps.find((s) => s.fixes === "git")!) : "already installed",
-              ghRepo: plan.steps.find((s) => s.fixes === "gh repo") ? renderCommand(plan.steps.find((s) => s.fixes === "gh repo")!) : undefined,
-              gh: plan.steps.find((s) => s.fixes === "gh") ? renderCommand(plan.steps.find((s) => s.fixes === "gh")!) : "already installed",
-            }
-          : undefined,
-      });
-      for (const line of checklistPreamble(stdoutColor())) process.stdout.write(`${line}\n`);
-      for (const line of renderChecklist(checklist(facts()), stdoutColor())) process.stdout.write(`${line}\n`);
-
-      process.stdout.write("\n");
-      for (const line of formatPlanNarrative(plan, stdoutColor())) process.stdout.write(`${line}\n`);
+      // STEPS 3–6, ONE SHAPE (PRJ-121 F239, Policy Owner rulings 2026-12-11). Each is a `Step N — action` heading, its
+      // sub-steps, a ✓ and a rule, as install.sh prints steps 1–2. Consent is asked ONCE (ruling A): every command is
+      // listed under its step number first, so the one yes is informed, and a stray Enter (default N) changes nothing.
+      const color = stdoutColor();
+      const out = (l: string): void => { process.stdout.write(`${l}\n`); };
+      const stepsOf = (n: string): FixStep[] => plan.steps.filter((s) => machineStepOf(s.fixes) === n);
+      const presentStep = (st: (typeof MACHINE_STEPS)[number]): void => {
+        for (const l of stepHeading(st.n, st.text, color)) out(l);
+        out(reporter(color).ok(`${st.present} ${paint("(already present)", "dim", color)}`));
+        out(stepEnding(st.n));
+      };
       if (!plan.steps.length) {
-        if (!plan.manual.length) process.stdout.write("doctor --fix: nothing to fix\n");
+        for (const st of MACHINE_STEPS) presentStep(st);
+        for (const m of plan.manual) out(reporter(color).warn(m));
         return report.ok ? 0 : 1;
       }
+      out("");
+      out("  gov will run:");
+      for (const st of MACHINE_STEPS) {
+        const mine = stepsOf(st.n);
+        if (!mine.length) { out(`    Step ${st.n} \u2014 ${st.text}: already done`); continue; }
+        out(`    Step ${st.n} \u2014 ${st.text}:`);
+        for (const fs_ of mine) out(`      ${renderCommand(fs_)}`);
+      }
+      for (const m of plan.manual) out(reporter(color).warn(m));
 
       const assumeYes = Boolean(parsed.flags["yes"]);
       // A SYNCHRONOUS prompt, not readline: main() is sync by design (it returns an
@@ -3037,7 +3232,7 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       // four uninformed ones — and defaulting to N means a stray Enter changes
       // nothing on their machine.
       if (!assumeYes) {
-        const go = askSync("\nDo you want to continue (y/N)? ");
+        const go = askSync(`\n${actLine("Do you want to continue (y/N)? ", color)}`);
         if (go === null) {
           // Never invent an answer. Silence here is our failure to ask, not their
           // refusal, and reporting it as "you said no" is how a working install
@@ -3053,8 +3248,30 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       }
       let ran = 0, failed = 0;
       const broken = new Set<string>();
+      // The step being printed, and the ones already printed: a step with nothing to do is shown (✓ already present)
+      // in its place in the sequence, so 3, 4, 5, 6 always read in order.
+      let openStep: string | null = null;
+      const shown = new Set<string>();
+      const enter = (n: string | undefined): void => {
+        if (!n || openStep === n) return;
+        if (openStep) out(stepEnding(openStep));
+        openStep = null;
+        for (const st of MACHINE_STEPS) {
+          if (st.n === n) break;
+          if (!shown.has(st.n)) { shown.add(st.n); presentStep(st); }
+        }
+        const st = MACHINE_STEPS.find((x) => x.n === n)!;
+        shown.add(n);
+        for (const l of stepHeading(st.n, st.text, color)) out(l);
+        openStep = n;
+      };
+      const DONE: Readonly<Record<string, string>> = {
+        "git": "git installed", "gh repo": "GitHub's package repository added", "gh": "gh installed",
+        "gh auth": "signed in to GitHub", "gh scopes": "gov's GitHub permissions granted",
+      };
       {
         for (const step of plan.steps) {
+          enter(machineStepOf(step.fixes));
           const unmet = step.dependsOn?.filter((d) => broken.has(d)) ?? [];
           if (unmet.length) {
             process.stdout.write(`\n  skipped: ${step.what}\n    (it needs ${unmet.map((u) => `"${u}"`).join(" and ")}, which did not succeed)\n`);
@@ -3080,10 +3297,8 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
           // best source is the GitHub account the sign-in just proved. Ask, defaulting
           // to that — after the login, so the defaults exist.
           if (step.fixes === "git identity") {
-            // Headed like every other step. It had none, so the one step that asks two questions arrived unannounced.
-            const gi = itemForFix(step.fixes, checklist(facts()));
-            if (gi) for (const line of stepBanner(gi, stdoutColor())) process.stdout.write(`${line}\n`);
-            process.stdout.write(`\n  ${step.what}\n`);
+            // Headed like every other step (by `enter` above): the one step that asks two questions never arrives unannounced.
+            out(`  ${step.what}`);
             const ghName = tryRun("gh", ["api", "user", "--jq", ".name // empty"]) ?? "";
             const ghLogin = tryRun("gh", ["api", "user", "--jq", ".login // empty"]) ?? "";
             const ghId = tryRun("gh", ["api", "user", "--jq", ".id // empty"]) ?? "";
@@ -3122,17 +3337,13 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
             const okMail = runInteractive("git", ["config", "--global", "user.email", finalEmail], { pgm: "gov-work:cli:main", fn: "git-identity" }) === 0;
             if (okName && okMail) {
               ran++;
-              process.stdout.write(`  ✓ git will sign your commits as ${finalName} <${finalEmail}>\n`);
-              if (gi) process.stdout.write(`\n${stepDone(gi, true, stdoutColor())}\n`);
+              out(reporter(color).ok(`git will sign your commits as ${finalName} <${finalEmail}>`));
             }
             else { failed++; broken.add(step.fixes); process.stdout.write("  ✗ could not write your git config\n"); }
             continue;
           }
-          // The run reads as the plan did: a banner opens the step, the command is
-          // shown, and a ticked line closes it. Same numbers, same words.
-          const item = itemForFix(step.fixes, checklist(facts()));
-          if (item) for (const line of stepBanner(item, stdoutColor())) process.stdout.write(`${line}\n`);
-          process.stdout.write(`  run:  ${renderCommand(step)}\n`);
+          // The run reads as the list did: under its Step N heading, the command it runs, then a ✓.
+          out(reporter(color).step(renderCommand(step)));
           // sudo is prepended only here, where the user has just seen and accepted the
           // exact line — never silently inside the plan. Two environments make the
           // naive prefix wrong: a container running as root has no `sudo` and does
@@ -3157,8 +3368,7 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
                 if (reg) process.env.PATH = mergeWindowsPath(process.env.PATH ?? "", reg, process.env);
               }
             }
-            const it = itemForFix(step.fixes, checklist(facts()));
-            process.stdout.write(it ? `\n${stepDone(it, true, stdoutColor())}\n` : `  ${reporter(stdoutColor()).ok("done")}\n`);
+            out(reporter(color).ok(DONE[step.fixes] ?? "done"));
           }
           else {
             failed++;
@@ -3170,25 +3380,9 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
           }
         }
       }
-      process.stdout.write(`\n${ran} fixed, ${failed} failed.\n`);
-      // Recomputed, not decremented: the list describes the machine as it is now,
-      // which is the only version of it worth showing.
-      const after: ChecklistFacts = {
-        ...facts(),
-        gitPresent: tryRun("git", ["--version"]) !== undefined,
-        ghPresent: tryRun("gh", ["--version"]) !== undefined,
-        ghAuthenticated: okProcess("gh", [...GH_SIGNED_IN_ARGS], { pgm: "gov-work:cli:main" }),
-        ghScopesOk: (() => {
-          try {
-            const s = runProcess("gh", [...GH_SCOPES_ARGS], { pgm: "gov-work:cli:main" });
-            const g = parseGrantedScopes(s);
-            return Boolean(g && missingScopes(g).length === 0);
-          } catch { return false; }
-        })(),
-        gitIdentityOk: Boolean(gitCfg("user.name") && gitCfg("user.email")),
-      };
-      // `doctor --fix` is a waypoint, not the end: the organization comes next.
-      for (const line of statusSoFar(checklist(after), stdoutColor())) process.stdout.write(`${line}\n`);
+      if (openStep) out(stepEnding(openStep, !broken.has(openStep)));
+      for (const st of MACHINE_STEPS) if (!shown.has(st.n)) presentStep(st);
+      void ran;
       return failed ? 1 : 0;
     }
 

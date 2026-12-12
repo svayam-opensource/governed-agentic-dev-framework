@@ -32,7 +32,8 @@ export interface ChoiceResult {
 }
 
 /** A recorded launch kind as the approved id it runs: Cursor's editor is the approved `cursor`. */
-export const approvedIdOf = (launch: string): string => (launch === "cursor-gui" ? "cursor" : launch);
+/** The approved agent a launch kind belongs to: `cursor-gui` → cursor, `claude-code@vscode` → claude-code (F232). */
+export const approvedIdOf = (launch: string): string => (launch === "cursor-gui" ? "cursor" : launch.includes("@") ? launch.slice(0, launch.indexOf("@")) : launch);
 
 /**
  * Decide without asking, if the layers allow. `lastUsed` is the launch kind recorded for this project (null when

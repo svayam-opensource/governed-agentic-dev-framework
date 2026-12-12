@@ -159,7 +159,7 @@ describe("gov-work — first run: the flow", () => {
     ]);
     expect(out.join("\n"), "never asks a joiner to author the org's identity").to.not.match(/NEW organization/);
     expect(out).to.include("Joining Svayamtech.");
-    expect(pxAll(out)).to.include("Registered Svayamtech → /home/rk/.gov/svm/gov_repo");
+    expect(pxAll(out)).to.include("  ✓ /home/rk/.gov/svm/gov_repo, active on this machine");   // F239: Step 7 closes with a ✓
   });
 
   it("FOUNDING: no org-config.yaml → setup authors it, and the slug it produced picks the home", async () => {
@@ -171,7 +171,7 @@ describe("gov-work — first run: the flow", () => {
     expect(await runFirstRun(w)).to.equal(0);
     expect(founded, "setup runs in the CLONE, before it is placed").to.deep.equal(["/tmp/boot/svm-prj-work"]);
     expect(acts).to.include("place /tmp/boot/svm-prj-work -> /home/rk/.gov/acme/gov_repo");
-    expect(pxAll(out)).to.include("Registered Acme → /home/rk/.gov/acme/gov_repo");
+    expect(pxAll(out)).to.include("  ✓ /home/rk/.gov/acme/gov_repo, active on this machine");
   });
 
   it("an <org>/<repo> where an organization belongs is explained, then asked again", async () => {
@@ -370,7 +370,7 @@ describe("gov-work — first run: an adopter whose org is already governed", () 
     expect(cloned, "gh clones it — a private repo on a machine whose only credential is gh")
       .to.deep.equal([`gh clone ${GOVERNED} -> /tmp/boot/svm-geneva-gov`]);
     expect(acts).to.include("place /tmp/boot/svm-geneva-gov -> /home/rk/.gov/geneva/gov_repo");
-    expect(pxAll(out)).to.include("Registered svm-geneva → /home/rk/.gov/geneva/gov_repo");
+    expect(pxAll(out)).to.include("  ✓ /home/rk/.gov/geneva/gov_repo, active on this machine");
   });
 
   it("declining stops cleanly — it does not fall through to a create that preflight would refuse", async () => {
@@ -567,7 +567,7 @@ describe("gov-work — first run: the closing screen follows the path actually w
  */
 describe("gov-work — the questions in colour (#204)", () => {
   // eslint-disable-next-line no-control-regex
-  const strip = (s: string): string => s.replace(/\u001b\[\d+m/g, "");
+  const strip = (s: string): string => s.replace(/\u001b\[[0-9;]*m/g, "");
 
   it("the role question: stripping the codes gives back exactly the plain form", () => {
     expect(roleQuestion(true).map(strip)).to.deep.equal([...roleQuestion(false)]);
@@ -576,7 +576,7 @@ describe("gov-work — the questions in colour (#204)", () => {
 
   it("the LETTER is what is coloured — it is what you have to find and type", () => {
     const coloured = roleQuestion(true);
-    expect(coloured[2], "A. is marked").to.contain("\u001b[36mA.\u001b[0m");
+    expect(coloured[2], "A. is marked").to.contain("\u001b[1;36mA.\u001b[0m");
     expect(coloured[2], "the sentence after it is not").to.contain("I am an ADOPTER");
     expect(strip(coloured[2]!)).to.contain("  A. I am an ADOPTER");
   });
@@ -655,5 +655,22 @@ describe("gov-work — first run: the set-up milestone (#391)", () => {
     const { w } = io({ clone: () => { throw new Error("no such repo"); }, setupMilestone: async () => { called++; } });
     expect(await runFirstRun(w)).to.equal(1);
     expect(called).to.equal(0);
+  });
+});
+
+describe("F239 — the closing greeting (Policy Owner ruling 2026-12-11)", () => {
+  it("says install is finished, to start with gov work, names the org, and ends with the Svayam mark", async () => {
+    const { closingLines, SVAYAM_MARK } = await import("../../src/cli/next-steps.js");
+    const j = closingLines({ role: "joiner", orgName: "Acme Corp", workspacePath: "/home/x/.gov/acme/gov_repo" });
+    expect(j).to.include(" Install is now finished.");
+    expect(j).to.include("  1. Always start your work with:  gov work");
+    expect(j).to.include("  2. This ensures your work follows the policies Acme Corp has put in place.");
+    expect(j.join("\n")).to.contain("gov knowledge propose <name>");
+    expect(j.slice(-SVAYAM_MARK.length - 1, -1).map((l) => l.trim())).to.deep.equal(SVAYAM_MARK.map((l) => l.trim()));
+    expect(j[j.length - 1]).to.match(/^=+$/);
+    const a = closingLines({ role: "adopter", orgName: null, workspacePath: null });
+    expect(a.join("\n")).to.contain("the policies your organization has put in place");
+    expect(a.join("\n")).to.contain("gov app setup");
+    expect(a.join("\n")).to.not.contain("Your workspace");
   });
 });

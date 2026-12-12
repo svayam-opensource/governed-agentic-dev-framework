@@ -1,0 +1,70 @@
+name: ide-vscode
+
+# The Governed extension for VS Code, Cursor and Windsurf (publish/ide/vscode, PRJ-121 F197): lint, unit tests,
+# the extension in a real editor against a stub gov, and the .vsix. Publishing to a store is not here: the
+# publisher accounts are a Policy Owner step.
+#
+# PATH-FILTERED: this is not a required check, so a PR that does not touch the extension skips it.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "publish/ide/vscode/**"
+      - ".github/workflows/ide-vscode.yml"
+  push:
+    branches: [main, dev]
+    paths:
+      - "publish/ide/vscode/**"
+      - ".github/workflows/ide-vscode.yml"
+
+concurrency:
+  group: ide-vscode-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: publish/ide/vscode
+
+jobs:
+  build:
+    name: lint, unit tests, package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: publish/ide/vscode/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run test:unit
+      - run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: governed-vsix
+          path: publish/ide/vscode/governed.vsix
+          if-no-files-found: error
+
+  integration:
+    # The oldest editor engines.vscode promises (Cursor and Windsurf sit on older VS Code bases), and today's.
+    name: integration (VS Code ${{ matrix.vscode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        vscode: ["1.85.2", "stable"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: publish/ide/vscode/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: xvfb-run -a npm run test:integration
+        env:
+          VSCODE_TEST_VERSION: ${{ matrix.vscode }}

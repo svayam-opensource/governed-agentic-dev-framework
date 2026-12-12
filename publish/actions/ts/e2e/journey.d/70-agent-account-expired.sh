@@ -18,6 +18,8 @@ approve_agents "$REMOTE" "ibm-bob" "claude-code"
 give_agent bob
 give_agent claude
 export AGENT_DOUBLE_TRIAL_EXPIRED=bob
+# With a key: the one-shot `-p` route, whose output gov reads for the account failure (F196: no key → interactive).
+export BOB_API_KEY=e2e-test-key
 
 export GH_STUB_LOGIN=acme GH_STUB_BOARDS="9:Infra"
 fake_joined_project "$HOME/.gov/acme/projects/PRJ-9-infra" "acme-gov"
@@ -43,9 +45,14 @@ drive "$(conv <<'C'
 # Both approved agents are installed; Enter takes the org default, IBM Bob.
 > Choose \[1/2\]
 <
+# F237: the agent has two ways (terminal, and its IDE or VS Code) — Enter takes the terminal.
+> Choose how \[1/2\]
+<
 # Bob's trial has expired. The list comes back with Claude Code alone.
 > Choose \[1\]
 < 1
+> Choose how \[1/2\]
+<
 ~ 120
 > $
 C

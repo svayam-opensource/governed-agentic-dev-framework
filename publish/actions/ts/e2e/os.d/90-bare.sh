@@ -33,7 +33,7 @@ C
 
 info "what the installer did"
 exists "#186 — Node is installed PRIVATELY, not over the machine's own" "$HOME/.local/share/gov/node/bin/node"
-saw "and it says so rather than leaving it to be discovered" "Installing Node"
+saw "and it says so rather than leaving it to be discovered" "Step 1 — Install Node"
 
 # HOW gov BECAME REACHABLE IS THE INSTALLER'S CHOICE, and it differs by distro — which is
 # the whole reason this tier runs on four of them.
@@ -74,8 +74,9 @@ else
 fi
 
 info "#204 / #186 — the consent screen, on a machine that really is missing both"
-says "it says what is missing, in the reader's terms" "gov has checked this machine and found the following missing"
-says "and then what it would run about it" "To put that right, gov will run"
+# F239 (Policy Owner, 2026-12-11): no doctor table and no preamble — one "gov will run:" list, grouped by install step.
+saw "it says what it would run" "gov will run:"
+saw "grouped under the install step that needs it" "Step 3 — Install git:"
 # THE SHAPE, NOT THE SPELLING. These asserted `sudo dnf install -y git` on every image, which
 # is Rocky's answer written down as if it were everyone's — the same distro-blindness the tier
 # exists to catch in gov. What must be true everywhere is that the plan names a command for
@@ -84,9 +85,9 @@ says "and then what it would run about it" "To put that right, gov will run"
 # AND THE PLAN'S OWN LINES, flags and all. `install (-y )?gh` was written before the plan went quiet (`dnf install
 # -y -q gh`, 14a94f6: a ~350-line dnf transcript scrolled the consented plan away) and stopped matching. Its git
 # twin was passing on the doctor's hint ("git: not found — install git"), not on the plan. A numbered plan step that
-# installs the package, with whatever flags the manager takes, is the claim.
-saw_re "the plan names a command that installs git" "^ *[0-9]+\. (sudo )?[a-z-]+ (install|add|-S)( -[-a-zA-Z]+)* git[[:space:]]*$"
-saw_re "and one that installs gh" "^ *[0-9]+\. (sudo )?[a-z-]+ (install|add|-S)( -[-a-zA-Z]+)* (gh|github-cli)[[:space:]]*$"
+# installs the package, with whatever flags the manager takes, is the claim (F239: the plan lines are indented under their Step, no longer numbered).
+saw_re "the plan names a command that installs git" "^ +(sudo )?[a-z-]+ (install|add|-S)( -[-a-zA-Z]+)* git[[:space:]]*$"
+saw_re "and one that installs gh" "^ +(sudo )?[a-z-]+ (install|add|-S)( -[-a-zA-Z]+)* (gh|github-cli)[[:space:]]*$"
 saw "and the sign-in only a person can do" "gh auth login"
 saw "and the identity a fresh git does not have" "git config --global"
 

@@ -45,7 +45,12 @@ export function useColor(f: ColorFacts): boolean {
 }
 
 const ESC = "\u001b[";
-const CODES = { reset: `${ESC}0m`, bold: `${ESC}1m`, dim: `${ESC}2m`, green: `${ESC}32m`, yellow: `${ESC}33m`, red: `${ESC}31m`, cyan: `${ESC}36m` } as const;
+/**
+ * TWO COLOURS (PRJ-121 F239, Policy Owner ruling 2026-12-11). `head` and `mark` are gov's own voice — a step heading,
+ * the ✓ · ! marks, an ending — in orange; `ask` is the ONLY cyan, kept for a question or instruction to the person.
+ * Everything else is the terminal's own colour, and `red` is kept for a failure. Mirrors install.sh's MARK/HEAD/ASK.
+ */
+const CODES = { reset: `${ESC}0m`, bold: `${ESC}1m`, dim: `${ESC}2m`, red: `${ESC}31m`, mark: `${ESC}38;5;208m`, head: `${ESC}1;38;5;208m`, ask: `${ESC}1;36m` } as const;
 export type Ink = keyof Omit<typeof CODES, "reset">;
 
 /** Wrap in an ANSI code, or return the text untouched. The only place a code is written. */
@@ -77,6 +82,35 @@ export interface Reporter {
   warn(text: string): string;
   /** The end of a phase that succeeded, when the phase deserves an ending. */
   complete(text: string): readonly string[];
+  /** YOU DO THIS NOW (F233, colour F239): a line asking the person to act. Cyan ▶, cyan text, `commands` in bold. */
+  act(text: string): string;
+}
+
+/**
+ * YOU DO THIS NOW (PRJ-121 F233, Policy Owner ruling 2026-12-10). Modelled on IBM Bob's installer: what the person
+ * must do — answer, run, open, paste — is cyan with a cyan ▶ (F239: the only cyan), apart from gov's own voice (orange). A `command`
+ * in backticks is shown bold, without the backticks. Leading spaces stay where they are, so indentation holds.
+ */
+export function actLine(text: string, on: boolean): string {
+  if (!on) return text;
+  const lead = /^\s*/.exec(text)![0];
+  // TRAILING SPACES STAY OUTSIDE THE COLOUR: a question ends "…: " and the answer (or a secret's • bullets) follows
+  // that space directly — the journey reads "skip: •" off the screen, and a reset code between them broke it.
+  const trail = /\s*$/.exec(text.slice(lead.length))![0];
+  const body = text.slice(lead.length, text.length - trail.length);
+  const cyan = CODES.ask;
+  const withCmds = body.replace(/`([^`]+)`/g, (_m, c: string) => `${CODES.bold}${c}${CODES.reset}${cyan}`);
+  return `${lead}${cyan}\u25b6 ${withCmds}${CODES.reset}${trail}`;
+}
+
+/** Columns a string takes on a terminal: its length without colour codes (`ESC[…m`). */
+export function visibleLength(text: string): number {
+  return text.split("\u001b").map((part, i) => (i === 0 ? part : part.replace(/^\[[0-9;]*m/, ""))).join("").length;
+}
+
+/** A question as asked on the terminal (stderr): `actLine` with colour decided for stderr, the stream questions use. */
+export function askLine(question: string): string {
+  return actLine(question, useColor({ isTty: process.stderr.isTTY === true, env: process.env }));
 }
 
 /**
@@ -109,11 +143,12 @@ const PAD = "  ";
 
 export function reporter(color: boolean): Reporter {
   return {
-    phase: (title) => ["", paint(title, "bold", color), ""],
-    step: (text) => `${PAD}${paint("\u2192", "cyan", color)} ${text}`,
-    ok: (text) => `${PAD}${paint("\u2713", "green", color)} ${text}`,
+    phase: (title) => ["", paint(title, "head", color), ""],
+    step: (text) => `${PAD}\u2192 ${text}`,
+    ok: (text) => `${PAD}${paint("\u2713", "mark", color)} ${text}`,
     fail: (text) => `${PAD}${paint("\u2717", "red", color)} ${text}`,
-    warn: (text) => `${PAD}${paint("!", "yellow", color)} ${text}`,
-    complete: (text) => ["", `${paint(text, "bold", color)} ${paint("\u2713", "green", color)}`, ""],
+    warn: (text) => `${PAD}${paint("!", "mark", color)} ${text}`,
+    complete: (text) => ["", `${paint(text, "head", color)} ${paint("\u2713", "mark", color)}`, ""],
+    act: (text) => actLine(`${PAD}${text}`, color),
   };
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Svayam Infoware Pvt. Ltd.
 /** `gov agent` — report, and the install plan (#196). */
+import { AGENT_CATALOG } from "../../src/cli/agent-catalog.js";
 import { expect } from "chai";
 import { agentReport, formatAgentReport, planAgentInstall } from "../../src/cli/agent-verb.js";
 
@@ -83,12 +84,31 @@ describe("gov-work — gov agent install (#196)", () => {
     expect(p.message).to.contain("gov agent approve claude-code");
   });
 
+  // PRJ-121 F196 (Policy Owner rulings 2026-12-02): sign-in routes that work in a container — a link and a code.
+  it("signs Codex and Copilot in with a device code, not a 127.0.0.1 browser callback (F196)", () => {
+    const codex = planAgentInstall("openai-codex", [{ id: "openai-codex" }], () => false);
+    const copilot = planAgentInstall("github-copilot", [{ id: "github-copilot" }], () => false);
+    expect(codex.ok && codex.signIn).to.deep.equal(["codex", "login", "--device-auth"]);
+    expect(copilot.ok && copilot.signIn).to.deep.equal(["copilot", "login", "--device-code"]);
+  });
+
+  it("Gemini signs itself in, once — gov takes no key and offers no key screen (F196, ruled 2026-12-02)", () => {
+    const g = AGENT_CATALOG.find((a) => a.id === "gemini-code-assist")!;
+    expect(g.credentialEnv, "no GEMINI_API_KEY capture").to.equal(undefined);
+    expect(g.signsInItself).to.equal(true);
+  });
+
+  it("offers Cline a sign-in: `cline auth` (F196)", () => {
+    const cline = planAgentInstall("cline", [{ id: "cline" }], () => false);
+    expect(cline.ok && cline.signIn).to.deep.equal(["cline", "auth"]);
+  });
+
   it("installs an approved npm agent", () => {
     const p = planAgentInstall("claude-code", [{ id: "claude-code" }], () => false);
     expect(p.ok).to.equal(true);
     if (!p.ok) return;
     expect(p.steps[0]!.command).to.deep.equal(["npm", "install", "-g", "@anthropic-ai/claude-code"]);
-    expect(p.signIn, "and knows how to sign in afterwards").to.deep.equal(["claude", "/login"]);
+    expect(p.signIn, "and knows how to sign in afterwards").to.deep.equal(["claude", "auth", "login"]);
   });
 
   it("runs a vendor script too — approval IS the trust decision", () => {

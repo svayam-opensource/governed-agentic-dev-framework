@@ -41,6 +41,9 @@ chmod +x "$WORLD/bin/curl"
 
 # ARM THE GATE. Absent file = licence not yet accepted, which is a first run.
 export AGENT_DOUBLE_LICENCE="$WORLD/bob-licence-accepted"
+# WITH A KEY, so gov takes the one-shot `-p` route this scenario is about (F196, ruled 2026-12-02: key → -p, else
+# interactive). Without one gov starts Bob interactively, where Bob shows its licence screen itself — see 69.
+export BOB_API_KEY=e2e-test-key
 rm -f "$AGENT_DOUBLE_LICENCE"
 
 export GH_STUB_LOGIN=acme GH_STUB_BOARDS="9:Infra"
@@ -68,6 +71,9 @@ drive "$(conv <<'C'
 # agent that is not here is offered the install.
 > Choose \[1\]
 < 1
+# F237: the agent has two ways (terminal, and its IDE or VS Code) — Enter takes the terminal.
+> Choose how \[1/2\]
+<
 > Install IBM Bob now
 < y
 # D1 (2026-10-13): IBM's script is UNPINNED like Cursor's — gov shows its URL and sha256 and asks.

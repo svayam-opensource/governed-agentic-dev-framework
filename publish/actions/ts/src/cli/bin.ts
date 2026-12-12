@@ -5,10 +5,11 @@
 // Development Framework. It manages projects, workspaces and org registration, and shows the context
 // banner. It hosts NOTHING: `gov-cicd` (deploy) and `gov-infra` (infrastructure) are independent clients
 // invoked directly, not verbs of this one (adr-three-clients, PRJ-43).
-import { main, runApp, runSetupCommand, runWork, runAgentInstall, runRulesPropose, runCheck, runPack, runSignal, runProject, runMainMenu, runFirstRunIfNeeded, readCliVersion, helpLines, isKnownCommand } from "./main.js";
+import { main, runApp, runIde, runSetupCommand, runWork, runAgentInstall, runRulesPropose, runCheck, runPack, runSignal, runProject, runMainMenu, runFirstRunIfNeeded, readCliVersion, helpLines, isKnownCommand } from "./main.js";
 import { confirmContextOrBail } from "./context-gate.js";
 import { runEvidence } from "./evidence-run.js";
 import { licenceModuleLoader, runLicence } from "./licence-run.js";
+import { runNpm } from "./npm-run.js";
 import { helpRequest } from "./help-request.js";
 import { helpJson, topicOf } from "./help-render.js";
 import { advanceSetup, noteSetup } from "./setup-progress.js";
@@ -40,6 +41,12 @@ async function dispatch(): Promise<number> {
     return known ? 0 : 2;
   }
 
+  // `gov ide` — THE IDE CONTRACT (PRJ-121 F197, Policy Owner 2026-12-02). Before first run, the set-up breadcrumb and
+  // the context banner, because each of those may print or ASK, and an IDE plugin has no terminal to answer in: its
+  // stdout must carry one JSON object and nothing else. An org that is not set up is answered as JSON ("run `gov`"),
+  // which is what first run would otherwise have interrupted to do.
+  if (argv[0] === "ide") return runIde(argv);
+
   // FIRST RUN — before the banner, which would otherwise announce "no gov workspace resolved" and hand the
   // work back with two verbs to learn.
   //
@@ -58,7 +65,7 @@ async function dispatch(): Promise<number> {
   // repo clone URL before being told anything. They do not have one; that is what they were trying to
   // find out. A command whose whole purpose is to answer "what state am I in?" must never be replaced by
   // a question that presumes the answer.
-  const NO_FIRST_RUN = new Set(["setup", "org", "doctor", "deps", "validate", "check", "evidence", "licence", "help", "--help", "-h", "--version", "-v"]);
+  const NO_FIRST_RUN = new Set(["setup", "org", "doctor", "deps", "validate", "check", "evidence", "licence", "npm", "help", "--help", "-h", "--version", "-v"]);
 
   // THE SET-UP BREADCRUMB (#391), on EVERY run — including `doctor`, which is all install.ps1 and a terminal-less
   // install.sh ever run. That is how the installer hands gov web's one-time code over: in the environment, taken
@@ -98,6 +105,8 @@ async function dispatch(): Promise<number> {
   if (argv[0] === "evidence") return runEvidence(argv);
   // `licence login` asks for a hidden key and `install` awaits the licence service — asynchronous, like `check`.
   if (argv[0] === "licence") return runLicence(argv, licenceModuleLoader({ govVersion: readCliVersion() }));
+  // `npm install` awaits the licence service and npm — asynchronous, like `licence install`.
+  if (argv[0] === "npm") return runNpm(argv);
   if (argv[0] === "pack") return runPack(argv);
   if (argv[0] === "signal") return runSignal(argv);
   if (argv[0] === "project") return runProject(argv);   // the ports are async (plan 03 L06)

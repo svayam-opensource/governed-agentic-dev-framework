@@ -41,7 +41,7 @@ $NodeDir   = Join-Path $GovHome 'node'
 # PowerShell 5.1 reads a .ps1 with no BOM in the ANSI code page, and `irm | iex` decodes a reply
 # with no charset as ISO-8859-1: a literal arrow in the source arrives as three wrong characters.
 # test/scripts/install-output-vocabulary.test.ts compares these with install.sh's own.
-$Mark = @{ Info = [char]0x2192; Ok = [char]0x2713; Skip = [char]0x00B7; Warn = '!' }
+$Mark = @{ Info = [char]0x2192; Ok = [char]0x2713; Skip = [char]0x2713; Warn = '!' }
 $Dash = [char]0x2014
 # NO_COLOR and TERM=dumb are obeyed, and output that is not a console (CI logs, a file) gets no
 # colour either -- the same three rules install.sh follows.
@@ -54,11 +54,18 @@ function Write-Mark ($mark, $color, $m) { Write-Host '  ' -NoNewline; Paint $mar
 
 function Say  ($m) { Write-Host $m }
 # A NAMED PHASE, set off by blank lines -- no prefix mark.
-function Step ($m) { if ($UseColor) { Write-Host "`n$m`n" -ForegroundColor White } else { Write-Host "`n$m`n" } }
-function Info ($m) { Write-Mark $Mark.Info 'Cyan' $m }
-function Ok   ($m) { Write-Mark $Mark.Ok 'Green' $m }
-function Skip ($m) { Write-Mark $Mark.Skip 'DarkGray' "$m (already present)" }
-function Warn ($m) { Write-Mark $Mark.Warn 'Yellow' $m }
+# TWO COLOURS (PRJ-121 F239, 2026-12-11): gov's own voice in orange, a question to the person in cyan. A console
+# has no orange among its 16 colours; DarkYellow is the nearest, and it is what every orange line here uses.
+function Step ($m) { if ($UseColor) { Write-Host "`n$m`n" -ForegroundColor DarkYellow } else { Write-Host "`n$m`n" } }
+# ONE STEP, ONE SHAPE (F239, as install.sh's step_head / step_end): `Step N -- action` in orange, sub-steps plain,
+# a check, then a rule before the next step.
+$StepRule = '=' * 60
+function Step-Head ($n, $m) { if ($UseColor) { Write-Host "`nStep $n $Dash $m" -ForegroundColor DarkYellow } else { Write-Host "`nStep $n $Dash $m" } }
+function Step-End { Write-Host $StepRule }
+function Info ($m) { Write-Mark $Mark.Info $null $m }
+function Ok   ($m) { Write-Mark $Mark.Ok 'DarkYellow' $m }
+function Skip ($m) { Write-Mark $Mark.Skip 'DarkYellow' "$m (already present)" }
+function Warn ($m) { Write-Mark $Mark.Warn 'DarkYellow' $m }
 function Die  ($m) { Write-Host ''; Paint 'error:' 'Red'; Write-Host " $m"; exit 1 }
 
 function Get-Arch {
@@ -90,15 +97,16 @@ function Add-UserPath ($dir) {
 
 function Install-Node ($arch) {
   $have = Get-NodeMajor
-  if ($have -ge $NodeMajor) { Skip "Node $(& node -v)"; return }
+  Step-Head 1 "Install Node $NodeMajor"
+  if ($have -ge $NodeMajor) { Skip "Node $(& node -v)"; Step-End; return }
   if (Test-Path (Join-Path $NodeDir 'node.exe')) {
     $env:Path = "$NodeDir;$env:Path"
     Skip "Node $(& node -v) (installed here previously)"
+    Step-End
     return
   }
   if ($have -gt 0) { Warn "Node v$have is installed and too old $Dash leaving it alone and installing Node $NodeMajor alongside it" }
 
-  Step "Installing Node $NodeMajor for win-$arch"
   Info "asking nodejs.org which version is current"
   $listing = (Invoke-WebRequest -UseBasicParsing "https://nodejs.org/dist/latest-v$NodeMajor.x/").Content
   $m = [regex]::Match($listing, "node-v$NodeMajor\.[0-9.]+-win-$arch\.zip")
@@ -122,10 +130,11 @@ function Install-Node ($arch) {
 
   Add-UserPath $NodeDir
   Ok "Node $(& "$NodeDir\node.exe" -v)"
+  Step-End
 }
 
 function Install-Gov {
-  Step "Installing the governance client $Dash $GovPkg"
+  Step-Head 2 "Install gov, the governance client"
   if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
     Die "npm did not come with Node $Dash the install is incomplete. Delete $NodeDir and re-run."
   }
@@ -142,6 +151,7 @@ function Install-Gov {
   & npm @npmArgs
   if ($LASTEXITCODE -ne 0) { Die "npm could not install $GovPkg $Dash the output above says why" }
   Ok "gov installed"
+  Step-End
 }
 
 $script:PathChanged = $false
@@ -151,13 +161,16 @@ Say ""
 Say "gov installer $Dash win-$arch"
 Say "Nothing is installed machine-wide, and no administrator rights are needed."
 Say ""
+Say "   1. Install Node $NodeMajor"
+Say "   2. Install gov, the governance client"
+Say "   3. Install git"
+Say "   4. Install gh, the GitHub CLI"
+Say "   5. Authorize gov for GitHub"
+Say "   6. Configure git"
+Say "  Then your organization: set it up, or join it. Its steps are listed once you choose."
 
-Step "Checking what you already have"
 Install-Node $arch
 Install-Gov
-
-Say ""
-Say "gov is installed."
 
 # THE SET-UP CODE FROM gov web (#391). See install.sh: the Install page sets
 # $env:GOV_SETUP_CODE and $env:GOV_SETUP_ISSUER before this script runs, and the installer
@@ -206,9 +219,6 @@ if ($env:GOV_NO_FIX -eq '1' -or [Console]::IsInputRedirected) {
   }
   Finish
 } else {
-  Say "One more step: the tools gov needs on this machine."
-  Say "You will be shown each command and asked before anything runs."
-  Say ""
   & gov doctor --fix
   Finish
 }

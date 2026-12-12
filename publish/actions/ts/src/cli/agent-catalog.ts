@@ -62,6 +62,11 @@ export interface AgentVariant {
   readonly hosts?: readonly string[];
   /** The agent's own login command, when it has one — tier 1 of the sign-in design. */
   readonly login?: readonly string[];
+  /**
+   * For extensions: a link the host opens to show the agent with `{prompt}` (URL-encoded) FILLED IN — PRJ-121 F234.
+   * Without it VS Code opens on its own default chat and the session-start protocol waits for a first message.
+   */
+  readonly openPromptUrl?: string;
 }
 
 export interface AgentCandidate {
@@ -130,6 +135,26 @@ export interface AgentCandidate {
    * no id could be read, which opens the agent's own list of tasks rather than guessing.
    */
   readonly resume?: { readonly argv: readonly string[]; readonly pickerArgv: readonly string[]; readonly taskIdPattern: RegExp };
+  /**
+   * WHEN THE ONE-SHOT MODE TAKES ONLY A KEY (PRJ-121 F196, Policy Owner ruling 2026-12-02: "key → -p, else interactive").
+   *
+   * IBM Bob's `-p` never uses a browser sign-in: with no BOB_API_KEY it stops with "Bob API key is required" (seen,
+   * bob 2.1.0, fresh Ubuntu container). gov launched `-p` for everybody, so a person who signed in through Bob's
+   * browser was refused, sent to sign in again, and finally asked for a key: two sign-ins, and the first one never
+   * counted. With this set, `promptArgv` (+ `resume`) is used only when `credentialEnv` holds a key; otherwise gov
+   * starts `interactivePromptArgv`, an interactive session with the protocol as its first message, where the
+   * browser sign-in works.
+   */
+  readonly oneShotNeedsCredential?: true;
+  readonly interactivePromptArgv?: readonly string[];
+  /**
+   * AN OLDER RELEASE MAY NOT TAKE THAT FIRST MESSAGE (PRJ-121 F236, ruled 2026-12-10). gov reads `<cmd> <helpArgv>`;
+   * when `accepts` does not match it, the release has no prompt argument, so gov starts `fallbackArgv` instead and
+   * puts the protocol on the clipboard to paste — saying that updating the agent removes the step. Seen: bob 2.0.2
+   * ("too many arguments. Expected 0 arguments but got 1"); bob 2.1.0's help lists `prompt  Prompt to start an
+   * interactive session`.
+   */
+  readonly interactivePromptProbe?: { readonly helpArgv: readonly string[]; readonly accepts: RegExp; readonly fallbackArgv: readonly string[] };
   /**
    * HOW TO RUN IT WITH NOBODY AT THE TERMINAL, with `{prompt}` substituted (PRJ-121 intent 03, L16; 03-Q16).
    *
@@ -230,8 +255,17 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     variants: [
       { kind: "cli", label: "in the terminal", cmd: "claude",
         install: { npm: "@anthropic-ai/claude-code", url: "https://claude.com/claude-code" },
-        login: ["claude", "/login"] },
-      { kind: "extension", label: "in VS Code", extensionId: "anthropic.claude-code", hosts: ["code", "cursor", "windsurf"] },
+        // `claude auth login`, NOT `claude /login` (PRJ-121 F196, Policy Owner 2026-12-02). `/login` is a MESSAGE to a
+        // full interactive session: on a new machine Claude's first-run setup asks you to sign in, and then `/login`
+        // runs and asks again — two sign-ins, both full-screen, with a URL that could not be copied in a container.
+        // Seen 2026-12-02, claude 2.1.334, fresh Ubuntu container: `claude auth login` skips first-run setup, prints
+        // the URL as a plain line and a "Paste code" prompt, and exits when signed in.
+        login: ["claude", "auth", "login"] },
+      // F234: the extension's own `/open?prompt=` link (read from anthropic.claude-code 2.1.340's URI handler,
+      // 2026-12-10). It opens a Claude panel with the prompt filled in and says "Prompt from an external link. Review
+      // it before you send it." — it never SENDS it: one Enter from the person, by the extension's design.
+      { kind: "extension", label: "in VS Code", extensionId: "anthropic.claude-code", hosts: ["code", "cursor", "windsurf"],
+        openPromptUrl: "vscode://anthropic.claude-code/open?prompt={prompt}" },
     ] },
   { id: "cursor", tool: "Cursor", launch: "cli", cmd: "cursor-agent", promptArgv: ["{prompt}"],
     // NO headlessArgv YET — NOT SEEN TO ANSWER (2026-10-12, L16). cursor-agent 2026.07.16-899851b --help lists
@@ -269,7 +303,11 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     variants: [
       { kind: "cli", label: "in the terminal", cmd: "codex",
         install: { npm: "@openai/codex", url: "https://developers.openai.com/codex/cli" },
-        login: ["codex", "login"] },
+        // `--device-auth` (PRJ-121 F196, Policy Owner ruling 2026-12-02). Plain `codex login` waits for a browser
+        // callback on 127.0.0.1:1455, which a host browser cannot reach in a container or over SSH; codex 0.173.0 says
+        // so itself ("On a remote or headless machine? Use `codex login --device-auth`"). Seen on a fresh Ubuntu
+        // container, 2026-12-02: a plain link and a one-time code, which work from any browser.
+        login: ["codex", "login", "--device-auth"] },
       { kind: "extension", label: "in VS Code", extensionId: "openai.chatgpt", hosts: ["code", "cursor", "windsurf"] },
     ] },
   { id: "gemini-code-assist", tool: "Gemini Code Assist", launch: "cli", cmd: "gemini",
@@ -284,7 +322,12 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
       + ".agents/skills/gov-verify-agents/SKILL.md and .gemini/skills/gov-verify-gem/SKILL.md with gov's front matter "
       + "(name, description, gov-ids, policy-version) as [Enabled] workspace skills. No model run: no credentials here.",
     install: { npm: "@google/gemini-cli", url: "https://github.com/google-gemini/gemini-cli" },
-    credentialEnv: "GEMINI_API_KEY", signupUrl: "https://aistudio.google.com/apikey", vendor: "Google",
+    // GEMINI SIGNS ITSELF IN; gov takes no key (PRJ-121 F196, Policy Owner ruling 2026-12-02: "Let Gemini sign in").
+    // gov used to store GEMINI_API_KEY and pass it, but gemini 0.71.1 still opens its first-run "How would you like to
+    // authenticate" menu and then its own key box — the key was asked for twice. Read in its code: only Gemini's own
+    // setting `security.auth.selectedType` skips that menu; GEMINI_DEFAULT_AUTH_TYPE merely pre-selects an item. So
+    // Gemini's menu does the one sign-in: Google (a plain URL + paste code, works in a container) or its own key box.
+    signsInItself: true, signupUrl: "https://aistudio.google.com/apikey", vendor: "Google",
     variants: [
       { kind: "cli", label: "in the terminal", cmd: "gemini",
         install: { npm: "@google/gemini-cli", url: "https://github.com/google-gemini/gemini-cli" } },
@@ -298,7 +341,12 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     signupUrl: "https://github.com/features/copilot", vendor: "GitHub",
     variants: [
       { kind: "cli", label: "in the terminal", cmd: "copilot",
-        install: { npm: "@github/copilot", url: "https://github.com/features/copilot/cli" } },
+        install: { npm: "@github/copilot", url: "https://github.com/features/copilot/cli" },
+        // PRJ-121 F196, Policy Owner ruling 2026-12-02. gov offered NO sign-in for Copilot (skip only), and the first
+        // launch said "Please use /login to sign in". `--device-code`, not plain `copilot login`: plain chose the web
+        // flow with a 127.0.0.1 callback under docker. Seen, copilot 1.0.118, fresh Ubuntu container: "visit
+        // https://github.com/login/device and enter code …".
+        login: ["copilot", "login", "--device-code"] },
       { kind: "extension", label: "in VS Code", extensionId: "GitHub.copilot", hosts: ["code", "cursor", "windsurf"] },
     ] },
   // A standalone editor, like Cursor: the editor IS the agent, so there is no
@@ -332,7 +380,12 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     promptArgv: ["{prompt}"],
     install: { npm: "cline", url: "https://cline.bot" }, vendor: "Cline",
     variants: [
-      { kind: "cli", label: "in the terminal", cmd: "cline", install: { npm: "cline", url: "https://cline.bot" } },
+      { kind: "cli", label: "in the terminal", cmd: "cline", install: { npm: "cline", url: "https://cline.bot" },
+        // PRJ-121 F196, Policy Owner ruling 2026-12-02. gov offered NO sign-in for Cline, and a launch on a machine not
+        // signed in stopped at "Unauthorized… re-authenticate". cline 3.0.76 --help: `auth  Authenticate a provider and
+        // configure what model is used`. Seen on a fresh Ubuntu container: a short menu; "Sign in with Cline" gives a
+        // device code and a plain link.
+        login: ["cline", "auth"] },
       { kind: "extension", label: "in VS Code", extensionId: "saoudrizwan.claude-dev", hosts: ["code", "cursor", "windsurf"] },
     ] },
   // Also a CLI now, and the BINARY IS NOT THE ID: npm `@continuedev/cli` installs `cn`
@@ -380,6 +433,10 @@ export const AGENT_CATALOG: readonly AgentCandidate[] = [
     // listing command and a run needs a signed-in account, so nothing was SEEN loading. It reads the index in
     // AGENTS.md until a run confirms the location.
     resume: { argv: ["chat", "--resume", "{taskId}"], pickerArgv: ["chat", "--resume"], taskIdPattern: /Task ID:\s+([0-9a-f]{32})/ },
+    // `-p` needs BOB_API_KEY; without one, `bob <prompt>` (bob 2.1.0 --help: "prompt  Prompt to start an interactive
+    // session") — F196, ruled 2026-12-02. Seen on a fresh Ubuntu container, 2026-12-02.
+    oneShotNeedsCredential: true, interactivePromptArgv: ["{prompt}"],
+    interactivePromptProbe: { helpArgv: ["--help"], accepts: /^\s*prompt\s{2,}\S/m, fallbackArgv: ["chat"] },
     credentialEnv: "BOB_API_KEY", signsInItself: true, signupUrl: "https://bob.ibm.com", vendor: "IBM",
     // SEEN on a container walk, 2026-10-08 (F24): "Error: Your Free trial has expired. You have reached the end of
     // your free trial period. Upgrade your plan to continue." gov called it a first-run step and offered Bob again.
@@ -475,10 +532,16 @@ export function approvedAgents(orgApproved: readonly string[] | null): {
  * them. An agent absent from both is ungoverned, and gov says so rather than implying otherwise.
  */
 export function harnessFileFor(agentId: string): string | null {
+  // ANOTHER WAY TO RUN THE SAME AGENT READS THE SAME FILE (PRJ-121 F232): `claude-code@vscode` is Claude Code's
+  // extension, which reads CLAUDE.md in the folder it opens; `ibm-bob@editor` is the Bob IDE.
+  if (agentId.includes("@")) return harnessFileFor(agentId.slice(0, agentId.indexOf("@")));
   switch (agentId) {
     case "claude-code": return "CLAUDE.md";
     case "openai-codex": case "ibm-bob": return "AGENTS.md";
-    case "cursor": return ".cursor/rules/agent.mdc";
+    // Cursor's editor is launched as `cursor-gui` but reads the same project rules as its CLI. Mapped here, once:
+    // only one caller (ide-verb) translated it, so `gov work` told the person Cursor (GUI) was ungoverned, offered a
+    // paste, and skipped verifyAgentContext — while .cursor/rules/agent.mdc sat in the project (PRJ-121 F224).
+    case "cursor": case "cursor-gui": return ".cursor/rules/agent.mdc";
     case "cline": return ".clinerules/agent.md";
     // `.continue/rules/` is a DIRECTORY the CLI scans for markdown rule files, not a file —
     // verified in @continuedev/cli, which builds `rulesDirs = [path.join(cwd, ".continue",

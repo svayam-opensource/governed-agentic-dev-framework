@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Svayam Infoware Pvt. Ltd.
 import { expect } from "chai";
 import { harnessAtDefault } from "../helpers/harness-at-default.js";
-import { unstartedPage, myProjects, seedableBoards, workspaceState, NOT_STARTED, runWorkFlow, agentLaunchSpec, agentKindFromFlag, sessionStartPrompt, ensureRootProtocol, startSession, projectFromPath, matchProjects, resolveAgent, unauthorizedAgentLines, type WorkFlowDeps } from "../../src/cli/work-flow.js";
+import { unstartedPage, myProjects, seedableBoards, workspaceState, NOT_STARTED, runWorkFlow, agentLaunchSpec, agentKindFromFlag, sessionStartPrompt, ensureRootProtocol, startSession, projectFromPath, matchProjects, resolveAgent, unauthorizedAgentLines, machineLabel, type WorkFlowDeps } from "../../src/cli/work-flow.js";
+import { harnessFileFor } from "../../src/cli/agent-catalog.js";
 import { AGENT_CATALOG } from "../../src/cli/agent-catalog.js";
 import type { Projects } from "../../src/lifecycle/project-list.js";
 import type { AnchorCreator, AnchorInfo } from "../../src/lifecycle/anchor.js";
@@ -232,12 +233,25 @@ describe("gov-work — guided Work flow", () => {
   // leaving a manifest that said "Awaiting: your direction" to a shell. `bob chat --resume <id>` reopens it with
   // the history (verified on the walk). The pattern is tested against the line exactly as Bob printed it.
   it("IBM Bob: the protocol goes by -p, and the session comes back by resume, with the id Bob printed", () => {
-    const spec = agentLaunchSpec("ibm-bob", "/p", "GO")!;
+    const spec = agentLaunchSpec("ibm-bob", "/p", "GO", { BOB_API_KEY: "k" } as NodeJS.ProcessEnv)!;
     expect(spec.args).to.deep.equal(["-p", "GO"]);
     expect(spec.resume!.argv).to.deep.equal(["chat", "--resume", "{taskId}"]);
     expect(spec.resume!.pickerArgv, "no id → Bob's own task list, never a guess").to.deep.equal(["chat", "--resume"]);
     const fromTheWalk = "Assistant Messages:      1\nTool Calls:              18\nTask ID:                 7cf32c9e9c54ac18f1519a07d741c94b\n";
     expect(spec.resume!.taskIdPattern.exec(fromTheWalk)?.[1]).to.equal("7cf32c9e9c54ac18f1519a07d741c94b");
+  });
+
+  // F196 (Policy Owner ruling 2026-12-02, "key → -p, else interactive"): bob 2.1.0's `-p` refuses without BOB_API_KEY
+  // and never uses the browser sign-in — so a person who signed in through Bob's browser was asked again.
+  it("IBM Bob with NO key: an interactive session with the protocol as its first message, no -p, no resume (F196)", () => {
+    const spec = agentLaunchSpec("ibm-bob", "/p", "GO", {} as NodeJS.ProcessEnv)!;
+    expect(spec).to.deep.equal({ cmd: "bob", args: ["GO"], detached: false, promptArgvUsed: true, promptText: "GO" });
+  });
+
+  it("IBM Bob WITH a key keeps -p and resume (F196)", () => {
+    const spec = agentLaunchSpec("ibm-bob", "/p", "GO", { BOB_API_KEY: "k" } as NodeJS.ProcessEnv)!;
+    expect(spec.args).to.deep.equal(["-p", "GO"]);
+    expect(spec.resume, "the task comes back by resume").to.not.equal(undefined);
   });
 
   it("an agent whose first message does NOT end the session gets no resume step", () => {
@@ -281,7 +295,7 @@ describe("gov-work — guided Work flow", () => {
     // `bob --help` in a container on 2026-09-11: `-p, --prompt <prompt>  Prompt to send to the agent`.
     // That verified Bob ACCEPTS the flag, not what it does: a walk on 2026-09-21 showed `-p` is one-shot — it
     // answers and exits — so the spec now also carries `resume` (asserted in its own test below).
-    expect(agentLaunchSpec("ibm-bob", "/p", "GO"))
+    expect(agentLaunchSpec("ibm-bob", "/p", "GO", { BOB_API_KEY: "k" } as NodeJS.ProcessEnv))
       .to.deep.include({ cmd: "bob", args: ["-p", "GO"], detached: false, promptArgvUsed: true, promptText: "GO" });
 
     // THE PASTE PATH IS STILL REACHABLE, and still the right answer where nobody has looked.
@@ -293,7 +307,10 @@ describe("gov-work — guided Work flow", () => {
   it("no agent is handed an argument nobody checked it accepts (#207)", () => {
     for (const a of AGENT_CATALOG.filter((c) => c.launch === "cli" && c.cmd)) {
       const spec = agentLaunchSpec(a.id, "/p", "GO")!;
-      if (a.promptArgv) expect(spec.args, a.id).to.deep.equal([...a.promptArgv].map((x) => x.replaceAll("{prompt}", "GO")));
+      // F196: a one-shot mode that needs a key falls back to the (also checked) interactive argv when none is set.
+      if (a.oneShotNeedsCredential && a.interactivePromptArgv && a.credentialEnv && !process.env[a.credentialEnv]) {
+        expect(spec.args, a.id).to.deep.equal([...a.interactivePromptArgv].map((x) => x.replaceAll("{prompt}", "GO")));
+      } else if (a.promptArgv) expect(spec.args, a.id).to.deep.equal([...a.promptArgv].map((x) => x.replaceAll("{prompt}", "GO")));
       else expect(spec.args, `${a.id}: unverified, so it launches bare`).to.deep.equal([]);
     }
   });
@@ -1111,12 +1128,13 @@ describe("gov-work — the agent picker lists every approved agent (2026-10-08)"
   const GENEVA = [{ id: "ibm-bob", default: true }, { id: "openai-codex" }, { id: "claude-code" }];
 
   /** A Geneva machine: Bob only. `answers` are the agent picker's, in order; installs answer from `install`. */
-  function geneva(over: Partial<WorkFlowDeps> & { answers?: string[]; install?: string[] } = {}) {
+  function geneva(over: Partial<WorkFlowDeps> & { answers?: string[]; install?: string[]; ways?: string[] } = {}) {
     const asked: string[] = [];
     const installed: string[] = [];
     const answers = [...(over.answers ?? [""])];
     const install = [...(over.install ?? [])];
-    const { answers: _a, install: _i, ...rest } = over;
+    const ways = [...(over.ways ?? [])];   // F237: the way question, answered apart from the agent question
+    const { answers: _a, install: _i, ways: _w, ...rest } = over;
     const made = deps({
       hasTool: (c: string) => c === "bob",
       approvedAgents: () => GENEVA,
@@ -1125,6 +1143,7 @@ describe("gov-work — the agent picker lists every approved agent (2026-10-08)"
       prompt: async (q: string) => {
         asked.push(q);
         if (/Choose \[/.test(q)) return answers.shift() ?? "zz";
+        if (/Choose how \[/.test(q)) return ways.shift() ?? "";
         if (/Install .* now\?/.test(q)) return install.shift() ?? "n";
         return "1";
       },
@@ -1214,6 +1233,173 @@ describe("gov-work — the agent picker lists every approved agent (2026-10-08)"
     expect(launched.map(([a]) => a)).to.deep.equal(["ibm-bob"]);
   });
 
+  // ── PRJ-121 F232 (ruled 2026-12-10): which agent, then how it runs ─────────────────────────────────────────
+  it("F232: choosing Claude Code with VS Code here asks how it runs, launches it in VS Code, and remembers the way", async () => {
+    const { fs, files } = memFs();
+    const { deps: d, asked, out, launched } = geneva({
+      fs, hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code", answers: ["3"], ways: ["2"],
+    });
+    await runWorkFlow(d);
+    expect(out.join("\n")).to.contain("How should Claude Code run?");
+    expect(asked).to.include("  Choose how [1/2] (Enter = 1, in the terminal) : ");
+    expect(launched.map(([a]) => a)).to.deep.equal(["claude-code@vscode"]);
+    expect(JSON.parse(files.get(px(RECORD_7))!).agent).to.equal("claude-code@vscode");
+    // Next time, Enter is that agent AND that way, with no second question.
+    const again = geneva({ fs, hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code", answers: [""] });
+    await runWorkFlow(again.deps);
+    expect(again.asked).to.include("  Choose [1/2/3] (Enter = 3, Claude Code in VS Code — as last time) : ");
+    expect(again.out.join("\n")).to.not.contain("How should Claude Code run?");
+    expect(again.launched.map(([a]) => a)).to.deep.equal(["claude-code@vscode"]);
+  });
+
+  // Policy Owner, 2026-12-10: gov must get the person's permission before adding an agent's extension to VS Code.
+  it("F232: the agent's VS Code extension is added only after the person says yes", async () => {
+    const added: string[] = [];
+    const prompts: string[] = [];
+    const { deps: d, launched } = geneva({
+      hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code",
+      vscodeHasExtension: () => false, addVscodeExtension: (id: string) => { added.push(id); return true; },
+      answers: ["3"], ways: ["2"],
+    });
+    const ask = d.prompt;
+    const withYes = { ...d, prompt: async (q: string) => { prompts.push(q); return /Add it to VS Code now\?/.test(q) ? "y" : ask(q); } };
+    await runWorkFlow(withYes);
+    expect(prompts).to.include("  Claude Code needs its VS Code extension (anthropic.claude-code). Add it to VS Code now? [Y/n] : ");
+    expect(added).to.deep.equal(["anthropic.claude-code"]);
+    expect(launched.map(([a]) => a)).to.deep.equal(["claude-code@vscode"]);
+  });
+
+  it("F232/F237: a no leaves VS Code untouched and does not open it — the installed way is offered instead", async () => {
+    const added: string[] = [];
+    const asked: string[] = [];
+    const { deps: d, out, launched } = geneva({
+      hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code",
+      vscodeHasExtension: () => false, addVscodeExtension: (id: string) => { added.push(id); return true; },
+      answers: ["3"], ways: ["2"],
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => { asked.push(q); return /Add it to VS Code now\?/.test(q) ? "n" : ask(q); } });
+    expect(added, "nothing added without a yes").to.deep.equal([]);
+    expect(out.join("\n")).to.contain("Not added. Add anthropic.claude-code from VS Code's Extensions view");
+    expect(asked).to.include("  Use Claude Code in the terminal instead? [Y/n] : ");
+    expect(launched.map(([a]) => a), "VS Code was not opened; the terminal way was").to.deep.equal(["claude-code"]);
+  });
+
+  it("F237: a no to the other way too goes back to the list", async () => {
+    const { deps: d, launched } = geneva({
+      hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code",
+      vscodeHasExtension: () => false, addVscodeExtension: () => true, answers: ["3", "1"], ways: ["2"],
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => (/Add it to VS Code now\?|instead\?/.test(q) ? "n" : ask(q)) });
+    expect(launched.map(([a]) => a)).to.deep.equal(["ibm-bob"]);
+  });
+
+  it("F232: the extension already in VS Code: no question", async () => {
+    const asked: string[] = [];
+    const { deps: d, launched } = geneva({
+      hasTool: (c: string) => c === "bob" || c === "claude", vscodeCli: () => "/Applications/VSC/code",
+      vscodeHasExtension: () => true, addVscodeExtension: () => { throw new Error("must not add"); }, answers: ["3"], ways: ["2"],
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => { asked.push(q); return ask(q); } });
+    expect(asked.some((q) => /Add it to VS Code/.test(q))).to.equal(false);
+    expect(launched.map(([a]) => a)).to.deep.equal(["claude-code@vscode"]);
+  });
+
+  it("F237: VS Code not here — the way question still shows it, with where to get it; Enter is the terminal", async () => {
+    const { deps: d, out, launched } = geneva({ hasTool: (c: string) => c === "bob" || c === "claude", answers: ["3"], ways: [""] });
+    await runWorkFlow(d);
+    const text = out.join("\n");
+    expect(text).to.contain("How should Claude Code run?");
+    expect(text).to.match(/2\) in VS Code\s+not installed — choose it to open its download page/);
+    expect(launched.map(([a]) => a)).to.deep.equal(["claude-code"]);
+  });
+
+  it("F237: a way gov cannot install — with a yes its page opens; installed meanwhile, it launches", async () => {
+    let here = false;
+    const opened: string[] = [];
+    const { deps: d, out, launched } = geneva({
+      approvedAgents: () => [{ id: "ibm-bob", default: true }],
+      hasTool: (c: string) => c === "bob" || (c === "bob-ide" && here), ways: ["2"],
+      openPage: (u: string) => { opened.push(u); here = true; return true; },
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => (/Open its download page\?/.test(q) ? "y" : ask(q)) });
+    expect(opened).to.deep.equal(["https://bob.ibm.com/download"]);
+    expect(out.join("\n")).to.contain("✓ IBM Bob, the Bob IDE is here.");
+    expect(launched.map(([a]) => a)).to.deep.equal(["ibm-bob@editor"]);
+  });
+
+  it("F237: a no to the download page → the installed terminal way is offered instead; nothing opened", async () => {
+    const opened: string[] = [];
+    const { deps: d, launched } = geneva({
+      approvedAgents: () => [{ id: "ibm-bob", default: true }], ways: ["2"],
+      openPage: (u: string) => { opened.push(u); return true; },
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => (/Open its download page\?/.test(q) ? "n" : ask(q)) });
+    expect(opened).to.deep.equal([]);
+    expect(launched.map(([a]) => a)).to.deep.equal(["ibm-bob"]);
+  });
+
+  it("F238: the page cannot open here (SSH) — the address is printed with which download is this machine's", async () => {
+    const { deps: d, out } = geneva({
+      approvedAgents: () => [{ id: "ibm-bob", default: true }], ways: ["2"],
+      openPage: () => false, machine: "Linux arm64",
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => (/Open its download page\?/.test(q) ? "y" : ask(q)) });
+    const text = out.join("\n");
+    expect(text).to.contain("Open this page in your browser: https://bob.ibm.com/download");
+    expect(text).to.contain("Choose the Linux arm64 download — that is this machine.");
+  });
+
+  it("F238: a page that opened here needs no hint — the browser is on this machine", async () => {
+    const { deps: d, out } = geneva({
+      approvedAgents: () => [{ id: "ibm-bob", default: true }], ways: ["2"],
+      openPage: () => true, machine: "Linux arm64",
+    });
+    const ask = d.prompt;
+    await runWorkFlow({ ...d, prompt: async (q: string) => (/Open its download page\?/.test(q) ? "y" : ask(q)) });
+    expect(out.join("\n")).to.not.contain("that is this machine");
+  });
+
+  it("F238: machineLabel names the system the way download pages do", () => {
+    expect(machineLabel("darwin", "arm64")).to.equal("macOS arm64");
+    expect(machineLabel("linux", "x64")).to.equal("Linux x64");
+    expect(machineLabel("win32", "arm64")).to.equal("Windows arm64");
+    expect(machineLabel("freebsd", "x64")).to.equal("freebsd x64");
+  });
+
+  it("F234: the VS Code link carries the whole protocol, URL-encoded, and an extension without a link still pastes", () => {
+    const prompt = "Run the session-start protocol: read CLAUDE.md & post the manifest?\nThen stop.";
+    const spec = agentLaunchSpec("claude-code@vscode", "/p", prompt, { HOME: "/Users/x" }, undefined, () => false, "linux");
+    const url = new URL(spec!.openUrl!.url);
+    expect(url.protocol + "//" + url.host + url.pathname).to.equal("vscode://anthropic.claude-code/open");
+    expect(url.searchParams.get("prompt")).to.equal(prompt);
+    expect([...url.searchParams.keys()]).to.deep.equal(["prompt"]);
+    const noLink = AGENT_CATALOG.map((a) => a.id !== "claude-code" ? a : { ...a, variants: a.variants?.map((v) => v.kind === "extension" ? { ...v, openPromptUrl: undefined } : v) });
+    const pasted = agentLaunchSpec("claude-code@vscode", "/p", prompt, { HOME: "/Users/x" }, noLink, () => false, "linux");
+    expect(pasted?.openUrl).to.equal(undefined);
+    expect(pasted?.promptToPaste).to.equal(prompt);
+  });
+
+  it("F232: a VS Code way launches VS Code on the project, makes sure of the extension, and is governed like the CLI", () => {
+    const app = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+    const spec = agentLaunchSpec("claude-code@vscode", "/p", "GO", { HOME: "/Users/x" }, undefined, (q) => q === app, "darwin");
+    expect(spec).to.deep.include({ cmd: app, args: ["/p"], detached: true, ensureExtension: { cli: app, id: "anthropic.claude-code" } });
+    // F234: then the agent's own panel opens with the protocol filled in — so there is nothing to paste.
+    expect(spec?.openUrl).to.deep.equal({ cli: app, url: "vscode://anthropic.claude-code/open?prompt=GO" });
+    expect(spec?.promptToPaste).to.equal(undefined);
+    expect(agentLaunchSpec("ibm-bob@editor", "/p", "GO")).to.deep.include({ cmd: "bob-ide", args: ["/p"], detached: true });
+    expect(harnessFileFor("claude-code@vscode")).to.equal("CLAUDE.md");
+    expect(unauthorizedAgentLines("claude-code@vscode", [{ id: "claude-code" }])).to.equal(null);
+    expect(unauthorizedAgentLines("claude-code@vscode", [{ id: "cursor" }])).to.not.equal(null);
+    expect(agentKindFromFlag("claude-code@vscode")).to.equal("claude-code@vscode");
+    expect(agentKindFromFlag("aider@vscode"), "a way the catalog does not have").to.equal(null);
+  });
+
   it("the choice is recorded per project and per developer, locally, once it is made", async () => {
     const { fs, files } = memFs();
     const { deps: d } = geneva({ fs, answers: ["2"], install: ["y"] });
@@ -1227,13 +1413,14 @@ describe("gov-work — the agent picker lists every approved agent (2026-10-08)"
     expect(again.asked).to.include("  Choose [1/2/3] (Enter = 2, OpenAI Codex) : ");
   });
 
-  it("ONE approved agent, installed: no list, no prompt — one line says which and why", async () => {
+  it("ONE approved agent, installed: no agent list — only how it runs (F237), then one line says which and why", async () => {
     const { fs, files } = memFs();
     const { deps: d, out, asked, launched } = geneva({ fs, approvedAgents: () => [{ id: "ibm-bob", default: true }] });
     await runWorkFlow(d);
-    expect(asked.some((q) => /Choose \[/.test(q)), "no prompt").to.equal(false);
+    expect(asked.some((q) => /Choose \[/.test(q)), "no agent question").to.equal(false);
+    expect(asked).to.include("  Choose how [1/2] (Enter = 1, in the terminal) : ");
     expect(out.join("\n")).to.not.contain("Agent for");
-    expect(out.filter((l) => /IBM Bob/.test(l))).to.deep.equal(["  Opening IBM Bob — the only agent your organization approves."]);
+    expect(out.filter((l) => /IBM Bob/.test(l))).to.deep.equal(["  How should IBM Bob run?", "  Opening IBM Bob — the only agent your organization approves."]);
     expect(launched.map(([a]) => a)).to.deep.equal(["ibm-bob"]);
     expect(JSON.parse(files.get(px(RECORD_7))!).agent, "and recorded like any choice").to.equal("ibm-bob");
   });

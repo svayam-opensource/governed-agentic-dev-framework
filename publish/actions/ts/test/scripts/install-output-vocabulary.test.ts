@@ -16,9 +16,10 @@ const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const sh = readFileSync(`${root}install.sh`, "utf8");
 const ps1 = readFileSync(`${root}install.ps1`, "utf8");
 
-// install.sh: `info() { printf '  %s→%s %s\n' …` — the character between the colour codes is the mark.
+// install.sh: `info() { printf '  %s→%s %s\n' …` — the character between the colour codes is the mark. Since F239
+// the arrow is uncoloured (`printf '  → %s\n'`), so the codes around it are optional.
 function shMark(fn: string): string {
-  const m = new RegExp(`^${fn}\\(\\)\\s*\\{\\s*printf '  %s(.)%s`, "mu").exec(sh);
+  const m = new RegExp(`^${fn}\\(\\)\\s*\\{\\s*printf '  (?:%s)?(.)(?:%s)?`, "mu").exec(sh);
   if (!m) throw new Error(`install.sh has no ${fn}() helper in the expected shape`);
   return m[1];
 }
@@ -69,9 +70,14 @@ describe("install output vocabulary: install.sh and install.ps1 use the same mar
     const step = ps1Fn("Step");
     expect(step, "function Step").to.include("`n");
     expect(step).not.to.match(/==>|\[|\]\s*\$m/);
-    for (const phase of ["Checking what you already have", "Installing Node", "Installing the governance client", "gov doctor"]) {
+    for (const phase of ["gov doctor"]) {
       expect(sh, `install.sh phase ${phase}`).to.include(`step "${phase}`);
       expect(ps1, `install.ps1 phase ${phase}`).to.include(`Step "${phase}`);
+    }
+    // F239: steps 1 and 2 are `Step N — action` headings, the same words on both doors.
+    for (const [n, text] of [["1", "Install Node"], ["2", "Install gov, the governance client"]] as const) {
+      expect(sh, `install.sh step ${n}`).to.include(`step_head ${n} "${text}`);
+      expect(ps1, `install.ps1 step ${n}`).to.include(`Step-Head ${n} "${text}`);
     }
   });
 

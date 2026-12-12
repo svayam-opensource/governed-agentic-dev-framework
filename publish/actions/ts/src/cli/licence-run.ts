@@ -5,6 +5,7 @@
  * call (the registry token), npm, and where the module is installed. The ONLY data that leaves the machine here is the
  * personal key, to the licence service, to get a registry token (spec 02 I02.3: lease traffic).
  */
+import { askLine } from "./format.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -99,7 +100,7 @@ export function licenceModuleLoader(o: {
  * The repo's org for `gov licence install`: CI's environment, else the gov repo found from here (org-config.yaml
  * `github_org`), else none — gov-licence then serves an account with one organisation as before.
  */
-function licenceOrgId(env: Readonly<Record<string, string | undefined>>): () => Promise<number | null> {
+export function licenceOrgId(env: Readonly<Record<string, string | undefined>>): () => Promise<number | null> {
   let githubOrg = "";
   try {
     const at = prjResolveGov(createNodeEnv());
@@ -124,7 +125,7 @@ export async function runLicence(argv: readonly string[], loadModule: ModuleLoad
       }
       const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
       try {
-        const ask = askFns(rl, (q) => new Promise((res) => rl.question(q, res)));
+        const ask = askFns(rl, (q) => new Promise((res) => rl.question(askLine(q), res)));
         return (await ask.secret("Personal key (hidden): ")).trim() || null;
       } finally { rl.close(); }
     },

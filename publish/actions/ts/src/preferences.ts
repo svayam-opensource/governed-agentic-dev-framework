@@ -197,13 +197,16 @@ export const starterPreferences = (): string => renderPreferences(new Map());
  * `gov preferences` — every setting, its value, whether it is YOURS or gov's default, and what it does.
  * JSON carries no comments, so this listing is the documentation.
  */
-export function formatPreferences(prefs: Preferences, file: string): string[] {
-  const out = ["", `  Your preferences — ${file}`, ""];
+export function formatPreferences(prefs: Preferences, file: string, color = false): string[] {
+  // EACH SETTING, THEN WHAT IT DOES ON ITS OWN LINE (F240, Policy Owner 2026-12-11): one row per setting ran past
+  // any terminal's edge, and the description — the documentation, since JSON carries none — wrapped under the key.
+  const ink = (t: string, code: string): string => (color ? `\u001b[${code}m${t}\u001b[0m` : t);
+  const out = ["", ink("Your preferences", "1;38;5;208"), `  ${ink(file, "2")}`, ""];
   const width = Math.max(...PREFS.map((p) => p.key.length));
   for (const spec of PREFS) {
     const mine = prefs.values.has(spec.key);
     const value = valueOf(prefs, spec.key);
-    out.push(`  ${spec.key.padEnd(width)}  ${String(value ?? "—").padEnd(12)} ${mine ? "(yours) " : "(default)"}  ${spec.what}`);
+    out.push(`  ${spec.key.padEnd(width)}  ${String(value ?? "—").padEnd(10)} ${mine ? "(yours)" : ink("(default)", "2")}`, `      ${spec.what}`);
   }
   if (prefs.problems.length) {
     out.push("", "  Problems in the file (gov used the default for each):");

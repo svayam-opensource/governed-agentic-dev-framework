@@ -119,6 +119,7 @@ describe("preferences — what `gov preferences` prints", () => {
     expect(text).to.match(/work\.picker\.pageSize\s+25\s+\(yours\)/);
     expect(text).to.match(/logs\.keepDays\s+14\s+\(default\)/);
     expect(text, "and how to change one").to.contain("gov preferences set");
+    expect(formatPreferences(p, "/f"), "each description on its own line, under its setting (F240)").to.include("      colour in gov's own output");
   });
 
   it("shows the problems with the file, so a mistake is visible where it is read", () => {

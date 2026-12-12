@@ -1,0 +1,1 @@
+{"contract":1,"ok":true,"gov":{"version":"9.9.9-stub"},"user":{"login":"stub-dev"},"org":{"name":"Stub Org","githubOrg":"stub-org","workspace":"/tmp/stub-org"},"ready":false,"missing":[{"id":"gh scopes","what":"Grant gh the project scope","command":"gh auth refresh -s project","why":"gov reads and writes the project boards."}],"checks":[]}

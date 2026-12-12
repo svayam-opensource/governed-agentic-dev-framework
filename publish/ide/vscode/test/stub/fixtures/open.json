@@ -1,0 +1,1 @@
+{"contract":1,"ok":true,"project":"@PRJ@","projectDir":"/tmp/stub-work/@PRJ@","setUp":"joined","agent":{"id":"claude-code","tool":"Claude Code","source":"org-default"},"kickoffPrompt":"Read CLAUDE.md and run the session-start protocol before anything else."}

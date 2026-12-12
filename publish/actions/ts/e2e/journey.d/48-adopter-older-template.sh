@@ -61,7 +61,7 @@ C
 )" gov
 
   GOV_REPO="$HOME/.gov/acme/gov_repo"
-  saw "the adoption completes" "Install complete — for ADOPTERS"
+  saw "the adoption completes" "Before inviting anyone, review the policies"
 
   info "the new repository has the layout THIS gov seeds, not the template's"
   exists "framework/ — the seed wrote it and it is still there" "$GOV_REPO/framework"

@@ -211,6 +211,29 @@ export const TOPICS: readonly Topic[] = [
       "prompt everywhere.",
     ],
   },
+  {
+    // PRJ-121 F197 (approved 2026-12-02): what a plugin author reads. The shapes are pinned by test/cli/ide-verb.test.ts.
+    name: "ide-plugins", title: "IDE plugins and what they read from gov",
+    lines: [
+      "The gov plugins for VS Code, Cursor, Windsurf, the JetBrains IDEs and Eclipse hold no rules of their own.",
+      "They ask gov what to show and tell gov what to do, through `gov ide`, so a fix in gov reaches every IDE.",
+      "",
+      "Every `gov ide` call prints exactly one JSON object and never asks a question. It always carries",
+      "\"contract\": 1, so a plugin can tell when gov is newer than it knows. Progress goes to stderr. A failure",
+      "is JSON too — {\"contract\":1,\"ok\":false,\"error\":{\"code\",\"message\",\"fix\"}} — where `fix` is the",
+      "terminal command that fixes it, when there is one. Exit codes are those of `gov work`: 0, 1, 2 for usage.",
+      "",
+      "  gov ide status      { gov, user, org, ready, missing: [{ id, what, command }], checks }",
+      "  gov ide projects    { org, projects: [{ id, title, started, cloned, projectDir, access }] }",
+      "  gov ide open <id>   { project, projectDir, setUp, agent: { id, tool, source }, kickoffPrompt }",
+      "  gov ide agents      { source, default, agents: [{ id, tool, variants: [{ kind, extensionId, … }] }] }",
+      "",
+      "Starting a project nobody has started is visible to your whole organization. So `gov ide open` refuses",
+      "it with the error code needs-seed and a `consent` field ({ title, text, confirm }): the words `gov work`",
+      "asks with. The plugin shows them, and it passes --seed only after you agree. A plugin never signs you in to anything: sign-ins it shows as a terminal command. And",
+      "setting your organization up (adopting or joining) is done by running `gov` in a terminal.",
+    ],
+  },
 ];
 
 export const topicOf = (name: string): (typeof TOPICS)[number] | undefined => TOPICS.find((t) => t.name === name);

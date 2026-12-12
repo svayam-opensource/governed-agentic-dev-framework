@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Svayam Infoware Pvt. Ltd.
 /** The adoption checklist (#186) — derived from the machine, never from a file. */
 import { expect } from "chai";
-import { checklist, renderChecklist, statusSoFar, finalStatus, stepBanner, stepDone, itemForFix } from "../../src/cli/checklist.js";
+import { checklist, renderChecklist, statusSoFar, finalStatus, stepBanner, stepDone, itemForFix, stepHeading, stepEnding, STEP_RULE, MACHINE_STEPS, machineStepOf } from "../../src/cli/checklist.js";
 import { adopterNextSteps, joinerNextSteps } from "../../src/cli/next-steps.js";
 
 const BARE = {
@@ -72,8 +72,16 @@ describe("gov-work — the adoption checklist (#186)", () => {
 
   it("a step opens with a banner carrying its own number, and closes ticked", () => {
     const item = checklist({ ...BARE, gitPresent: false })[2]!;   // step 3, git
-    expect(stepBanner(item).join("\n")).to.contain("===> 3. Install dependency — git");
+    expect(stepBanner(item).join("\n")).to.contain("===> 3. Install git");
     expect(stepDone(item)).to.contain("===> 3. [✓]");
+  });
+
+  it("F239: a step is `Step N — action`, closed by a rule — the shape install.sh prints for steps 1 and 2", () => {
+    expect(stepHeading("3", "Install git")).to.deep.equal(["", "Step 3 — Install git"]);
+    expect(stepHeading("3", "Install git", true)[1]).to.equal("\u001b[1;38;5;208mStep 3 — Install git\u001b[0m");
+    expect(stepEnding("3")).to.equal(STEP_RULE);
+    expect(MACHINE_STEPS.map((s) => s.n)).to.deep.equal(["3", "4", "5", "6"]);
+    expect(["git", "gh repo", "gh", "gh auth", "gh scopes", "git identity"].map(machineStepOf)).to.deep.equal(["3", "4", "4", "5", "5", "6"]);
   });
 });
 
@@ -194,7 +202,7 @@ describe("gov-work — a probe must not be disabled by a stale capture (#186)", 
  */
 describe("gov-work — the checklist in colour (#204)", () => {
   // eslint-disable-next-line no-control-regex
-  const strip = (s: string): string => s.replace(/\u001b\[\d+m/g, "");
+  const strip = (s: string): string => s.replace(/\u001b\[[0-9;]*m/g, "");
   const items = checklist({ ...BARE, gitPresent: true });
 
   it("stripping the codes gives back exactly the plain render", () => {

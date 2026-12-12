@@ -13,16 +13,27 @@ printf 'ghost\n' > "$HOME/.gov/active"
 
 drive "$(conv <<'C'
 ~ 60
-> Type a number
+> 0\) exit
 < 2
-> Admin:
+> 0\) back
 < 1
-> org:
+> Admin › org
+> 0\) back
 < 0
-> Admin:
+> 0\) back
+< 3
+> Admin › preferences
+> 0\) back
+< 1
+# F240: the command runs, then the SAME level comes back — the menu used to end here, at the shell prompt.
+> Admin › preferences
+> 0\) back
 < 0
-> Type a number
+> 0\) back
 < 0
+> 0\) exit
+< 0
+> Bye
 C
 )" gov
 
@@ -32,21 +43,26 @@ says "it names the broken org and its folder" "The registry points ghost →"
 says "and offers the way out, by name" "Or switch: \`gov org use acme\`"
 never "not 'org add' alone for a folder that is gone" "Fix it with \`gov org add\`"
 says "it can drop the dead entry too" "drop it with \`gov org remove ghost\`"
-saw "Work says to choose an org, not to set one up" "Choose a working org first"
+saw "Work says to choose an org, not to set one up" "choose a working org first"
 never "and the title is not doubled" "Development Framework — Governed Agentic Development Framework"
 
 info "Admin, and org under it, are there with no workspace resolved"
-saw_re "Admin is offered in NONE" "\\(2\\) Admin"
+saw_re "Admin is offered in NONE" "2\\) Admin"
 saw "and org is its first command" "1) org"
 
 info "navigation is a stack: 0 goes up ONE level"
-[ "$(grep -c '^  Admin:' "$PLAIN")" -ge 2 ] && pass "0 in org → back to Admin, not the main menu" \
+[ "$(grep -cx 'Admin' "$PLAIN")" -ge 2 ] && pass "0 in org → back to Admin, not the main menu" \
   || { fail "0 in org → back to Admin, not the main menu"; dump; }
 
 info "the header prints once; the action list on every return"
-[ "$(grep -c '▸ ' "$PLAIN")" -eq 1 ] && pass "header printed exactly once" || fail "header printed $(grep -c '▸ ' "$PLAIN") times"
-[ "$(grep -c 'Type a number' "$PLAIN")" -ge 2 ] && pass "the action list came back" || fail "the action list did not come back"
+[ "$(grep -c 'Development Framework (gov ' "$PLAIN")" -eq 1 ] && pass "header printed exactly once" || fail "header printed $(grep -c 'Development Framework (gov ' "$PLAIN") times"
+[ "$(grep -c 'o) switch org' "$PLAIN")" -ge 2 ] && pass "the action list came back" || fail "the action list did not come back"
 
 info "Help is not a menu item; the footer points at the command line"
-never_re "no Help entry" "\\([0-9]\\) Help"
+never_re "no Help entry" "[0-9]\\) Help"
 saw "the footer names the CLI help" "Command line: \`gov help\`"
+
+info "F240 — after a command, the same level again; leaving says how to come back"
+[ "$(grep -cx 'Admin › preferences' "$PLAIN")" -ge 2 ] && pass "preferences → list came back to Admin › preferences" \
+  || { fail "the menu did not come back after a command"; dump; }
+saw "0 at the top exits, and says how to start again" "Bye. Start again any time with:  gov"

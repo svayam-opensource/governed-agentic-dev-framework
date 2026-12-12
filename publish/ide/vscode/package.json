@@ -1,0 +1,182 @@
+{
+  "name": "governed",
+  "displayName": "Governed",
+  "description": "Start or join a governed project from VS Code, Cursor or Windsurf. A thin shell over the gov client (gov ide).",
+  "version": "0.1.0",
+  "publisher": "svayam-gov",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/svayam-opensource/governed-agentic-dev-framework.git",
+    "directory": "publish/ide/vscode"
+  },
+  "homepage": "https://gov.svayamtech.com",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "governance",
+    "agents",
+    "gov"
+  ],
+  "main": "./out/src/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "governed",
+          "title": "Governed",
+          "icon": "media/governed.svg"
+        }
+      ]
+    },
+    "views": {
+      "governed": [
+        {
+          "id": "governed.status",
+          "name": "Status"
+        },
+        {
+          "id": "governed.projects",
+          "name": "Projects"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "governed.refresh",
+        "title": "Refresh",
+        "category": "Governed",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "governed.checkAccess",
+        "title": "Check my access on every board",
+        "category": "Governed",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "governed.join",
+        "title": "Join",
+        "category": "Governed",
+        "icon": "$(sign-in)"
+      },
+      {
+        "command": "governed.start",
+        "title": "Start…",
+        "category": "Governed",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "governed.runInTerminal",
+        "title": "Run in terminal",
+        "category": "Governed",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "governed.signInAgent",
+        "title": "Sign in to an agent…",
+        "category": "Governed"
+      },
+      {
+        "command": "governed.installGov",
+        "title": "Install gov",
+        "category": "Governed"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "governed.refresh",
+          "when": "view == governed.status || view == governed.projects",
+          "group": "navigation"
+        },
+        {
+          "command": "governed.checkAccess",
+          "when": "view == governed.projects",
+          "group": "navigation"
+        },
+        {
+          "command": "governed.signInAgent",
+          "when": "view == governed.status"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "governed.join",
+          "when": "view == governed.projects && viewItem == governed.project.started",
+          "group": "inline"
+        },
+        {
+          "command": "governed.start",
+          "when": "view == governed.projects && viewItem == governed.project.notStarted",
+          "group": "inline"
+        },
+        {
+          "command": "governed.runInTerminal",
+          "when": "view == governed.status && viewItem == governed.step",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "governed.join",
+          "when": "false"
+        },
+        {
+          "command": "governed.start",
+          "when": "false"
+        },
+        {
+          "command": "governed.runInTerminal",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Governed",
+      "properties": {
+        "governed.govPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The `gov` executable to run. Empty means `gov` on your PATH."
+        },
+        "governed.openIn": {
+          "type": "string",
+          "enum": ["ask", "new", "current"],
+          "enumDescriptions": ["Ask which window (an empty window is always reused).", "Always open the project in a new window.", "Always open the project in this window."],
+          "default": "ask",
+          "markdownDescription": "Where a project opens when this window already has a folder open. A window with no folder is always reused."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "lint": "eslint .",
+    "test:unit": "npm run compile && mocha \"out/test/unit/**/*.test.js\"",
+    "test:integration": "npm run compile && node out/test/integration/run.js",
+    "test": "npm run test:unit",
+    "package": "npm run compile && vsce package --no-dependencies -o governed.vsix",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^20.17.0",
+    "@types/vscode": "1.85.0",
+    "@vscode/test-electron": "^2.4.1",
+    "@vscode/vsce": "^3.2.1",
+    "eslint": "^9.17.0",
+    "mocha": "^10.8.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.0"
+  }
+}

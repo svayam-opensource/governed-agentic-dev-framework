@@ -74,12 +74,16 @@ GOV_NODE_TARBALL="${GOV_NODE_TARBALL:-}"
 GOV_INSTALL_URL="${GOV_INSTALL_URL:-https://raw.githubusercontent.com/svayam-opensource/governed-agentic-dev-framework/main/install.sh}"
 
 # ── output ────────────────────────────────────────────────────────────────────
+# TWO COLOURS (PRJ-121 F239, Policy Owner ruling 2026-12-11). Orange for gov's own voice — step headings, the
+# ✓ · ! marks, the ending; cyan ONLY for a question or instruction to the person (▶). Everything else is the
+# terminal's own colour; red is kept for an error. Replaces F233's blue ▶ and the green/cyan/yellow marks.
 # TERM=dumb is the terminal saying what NO_COLOR says on the person's behalf (#204). Both are
 # obeyed; neither is a preference to override.
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
-  B=$'\033[1m'; DIM=$'\033[2m'; GRN=$'\033[32m'; YEL=$'\033[33m'; RED=$'\033[31m'; CYA=$'\033[36m'; RST=$'\033[0m'
+  B=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; RST=$'\033[0m'
+  MARK=$'\033[38;5;208m'; HEAD=$'\033[1;38;5;208m'; ASK=$'\033[1;36m'
 else
-  B=""; DIM=""; GRN=""; YEL=""; RED=""; CYA=""; RST=""
+  B=""; DIM=""; RED=""; RST=""; MARK=""; HEAD=""; ASK=""
 fi
 # Display a path with $HOME shortened to ~. Written as a function because
 # "${p/#$HOME/\~}" keeps the backslash in bash and prints a literal \~.
@@ -89,14 +93,25 @@ say()  { printf '%s\n' "$*"; }
 # enough that the five-minute browser sign-in arrived with nothing before it — which is how
 # the PATH reminder went unread in #186. The blank lines belong to the phase, so no caller
 # has to remember them.
-step() { printf '\n%s%s%s\n\n' "$B" "$*" "$RST"; }
+step() { printf '\n%s%s%s\n\n' "$HEAD" "$*" "$RST"; }
 # TWO MARKS, TWO MEANINGS. The arrow is under way or informational; the tick is a fact that is
 # now true. One mark doing both jobs gave the eye nothing to sort by.
-info() { printf '  %s→%s %s\n' "$CYA" "$RST" "$*"; }
-ok()   { printf '  %s✓%s %s\n' "$GRN" "$RST" "$*"; }
-skip() { printf '  %s·%s %s %s(already present)%s\n' "$DIM" "$RST" "$*" "$DIM" "$RST"; }
-warn() { printf '  %s!%s %s\n' "$YEL" "$RST" "$*"; }
+info() { printf '  → %s\n' "$*"; }
+ok()   { printf '  %s✓%s %s\n' "$MARK" "$RST" "$*"; }
+skip() { printf '  %s✓%s %s %s(already present)%s\n' "$MARK" "$RST" "$*" "$DIM" "$RST"; }
+# ONE STEP, ONE SHAPE (PRJ-121 F239, Policy Owner ruling 2026-12-11): a bold orange `Step N — action`, its sub-steps
+# in the terminal's colour, a cyan ▶ question when one is needed, a ✓ line, then a rule before the next step. gov's
+# own steps (3 onward) print the same shape — checklist.ts stepHeading / STEP_RULE.
+STEP_RULE="============================================================"
+step_head() { printf '\n%sStep %s — %s%s\n' "$HEAD" "$1" "$2" "$RST"; }
+step_end()  { say "$STEP_RULE"; }
+warn() { printf '  %s!%s %s\n' "$MARK" "$RST" "$*"; }
 die()  { printf '\n%serror:%s %s\n' "$RED" "$RST" "$*" >&2; exit 1; }
+# YOU DO THIS NOW (PRJ-121 F233; colour per F239 2026-12-11). A line that asks the person to act — answer, run,
+# open — is cyan with a cyan ▶, the only cyan on screen. Commands inside it are bold:
+# write them with cmd, which returns to cyan afterwards. No colour without a terminal or with NO_COLOR (above).
+act()  { printf '  %s▶ %s%s\n' "$ASK" "$*" "$RST"; }
+cmd()  { printf '%s%s%s%s' "$B" "$1" "$RST" "$ASK"; }
 
 # SHA-256 OF A FILE, on whatever this machine happens to have.
 #
@@ -124,7 +139,7 @@ spin() {
   local log; log="$(mktemp)"
   local rc=0
   if [ ! -t 1 ]; then                       # no terminal: no animation, just say it
-    printf '  %s→%s %s… ' "$CYA" "$RST" "$msg"
+    printf '  → %s… ' "$msg"
     # `|| rc=$?` matters under `set -e`: a bare failing command would end the whole
     # script HERE, silently, with the log still unread — the reader sees the prompt
     # come back and nothing else.
@@ -147,7 +162,7 @@ spin() {
   wait "$pid" || rc=$?
   secs=$(( $(date +%s) - t0 ))
   if [ $rc -eq 0 ]; then
-    printf '\r  %s✓%s %s (%ss)%s\n' "$GRN" "$RST" "$msg" "$secs" "                    "; rm -f "$log"; return 0
+    printf '\r  %s✓%s %s (%ss)%s\n' "$MARK" "$RST" "$msg" "$secs" "                    "; rm -f "$log"; return 0
   fi
   printf '\r  %s✗%s %s%s\n' "$RED" "$RST" "$msg" "                    "; cat "$log" >&2; rm -f "$log"; return $rc
 }
@@ -170,7 +185,7 @@ confirm() {
     say "  ${DIM}(no terminal to ask on — continuing)${RST}"
     return 0
   fi
-  printf '  %s [Y/n] : ' "$q" > /dev/tty
+  printf '  %s▶ %s [Y/n] : %s' "$ASK" "$q" "$RST" > /dev/tty
   read -r ans < /dev/tty || ans=""
   case "$ans" in [nN]|[nN][oO]) return 1 ;; *) return 0 ;; esac
 }
@@ -213,6 +228,8 @@ profile_file() {
 }
 
 MARKER="# added by the gov installer"
+# A file this installer wrote (it carries MARKER) — a wrapper, never the gov it should point at.
+is_installer_wrapper() { [ -f "$1" ] && grep -qF "$MARKER" "$1" 2>/dev/null; }
 
 # Is this directory ALREADY on the running shell's PATH?
 on_path() { case ":$PATH:" in *":$1:"*) return 0 ;; *) return 1 ;; esac; }
@@ -260,6 +277,13 @@ append_to_path() {
 # A WRAPPER for gov: puts gov's Node first for its own invocation only, and hands over.
 write_wrapper() {
   local dir="$1" target="$2"
+  # NEVER WRAP A WRAPPER (PRJ-121 F230). A wrapper whose target is itself, or another wrapper
+  # this installer wrote, exec's in a circle and every `gov` after it hangs for ever — the
+  # installer included, at its own "prove it" step below. Refuse; the caller falls back.
+  [ -n "$target" ] || return 1
+  [ "$target" = "$dir/gov" ] && return 1
+  [ -e "$dir/gov" ] && [ "$target" -ef "$dir/gov" ] && return 1
+  is_installer_wrapper "$target" && return 1
   mkdir -p "$dir" || return 1
 
   # A SYMLINK IS NOT ENOUGH, and claiming otherwise is worse than saying nothing.
@@ -285,6 +309,29 @@ write_wrapper() {
     return 1
   fi
   return 0
+}
+
+# THE gov npm just installed — never a wrapper (PRJ-121 F230, Policy Owner ruling 2026-12-10).
+# `command -v gov` is the wrong question on a machine installed before: ~/.local/bin comes first
+# on PATH, so it answers with the wrapper the LAST install wrote, and a wrapper pointed at itself
+# loops for ever. Seen twice on the Policy Owner's Mac (2026-12-09, 2026-12-10): every reinstall
+# over a working wrapper hung at "Installing gov client". So: npm's own global bin first, then
+# the first `gov` on PATH that this installer did not write.
+real_gov_bin() {
+  local prefix p d
+  prefix="$(npm prefix -g 2>/dev/null || true)"
+  if [ -n "$prefix" ]; then
+    for p in "$prefix/bin/gov" "$prefix/gov"; do
+      [ -x "$p" ] && ! is_installer_wrapper "$p" && { printf '%s\n' "$p"; return 0; }
+    done
+  fi
+  local IFS=:
+  for d in $PATH; do
+    [ -n "$d" ] || continue
+    p="$d/gov"
+    [ -x "$p" ] && ! is_installer_wrapper "$p" && { printf '%s\n' "$p"; return 0; }
+  done
+  return 1
 }
 
 # Is this a `gov` we may (over)write — absent, or one this installer wrote before (it carries MARKER)?
@@ -335,9 +382,11 @@ make_reachable() {
 # ── steps ─────────────────────────────────────────────────────────────────────
 install_node() {
   local plat="$1" have; have="$(node_major)"
+  step_head 1 "Install Node $NODE_MAJOR"
 
   if [ "$have" -ge "$NODE_MAJOR" ] 2>/dev/null; then
     skip "Node $(node -v)"
+    step_end
     return
   fi
   if [ -x "$NODE_DIR/bin/node" ]; then
@@ -346,6 +395,7 @@ install_node() {
       skip "Node $mine (installed here previously)"
       export PATH="$NODE_DIR/bin:$PATH"
       need_on_path "$NODE_DIR/bin"
+      step_end
       return
     fi
   fi
@@ -364,21 +414,15 @@ install_node() {
   # to skip the question — and a person who has just piped a script from the
   # internet into their shell is owed the chance to see what it intends before it
   # does it.
-  say ""
   if [ "$have" -gt 0 ]; then
-    say "  ${B}Step 1 — Node $NODE_MAJOR or newer is required${RST}, and this machine has v$have."
-    say "  gov will install Node $NODE_MAJOR into $(tilde "$NODE_DIR") and leave your"
-    say "  existing Node exactly where it is. About 50 MB. No sudo, nothing system-wide."
+    say "  This machine has Node v$have; gov needs $NODE_MAJOR or newer."
+    say "  gov puts Node $NODE_MAJOR in $(tilde "$NODE_DIR") and leaves yours where it is (about 50 MB, no sudo)."
   else
-    say "  ${B}Step 1 — Node $NODE_MAJOR is required and is not installed.${RST}"
-    say "  gov will install it into $(tilde "$NODE_DIR") — about 50 MB."
-    say "  Nothing outside your home folder is touched, and sudo is never used."
+    say "  Not installed. gov puts it in $(tilde "$NODE_DIR") (about 50 MB, no sudo)."
   fi
-  say ""
   confirm "Install Node $NODE_MAJOR?" || die "Stopped at your request. Nothing was installed.
   If you would rather install Node $NODE_MAJOR yourself, do that and re-run this script — it will skip this step."
 
-  step "Installing Node $NODE_MAJOR for $plat"
   local listing file url tmp
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
   if [ -n "$GOV_NODE_TARBALL" ]; then
@@ -496,12 +540,11 @@ install_node() {
   export PATH="$NODE_DIR/bin:$PATH"
   need_on_path "$NODE_DIR/bin"
   ok "Node $ver"
-  say "===> 1. [✓] Install Node version 24"
+  step_end
 }
 
 install_gov() {
-  say ""; say "$RULE"
-  step "Installing the governance client — $GOV_PKG"
+  step_head 2 "Install gov, the governance client"
   need npm || die "npm did not come with Node — the install is incomplete. Remove $(tilde "$NODE_DIR") and re-run."
 
   # If we are using a Node we did NOT install, its global prefix may be a system
@@ -541,12 +584,74 @@ install_gov() {
   spin "downloading and installing gov (this takes a moment)" \
     npm "${npm_args[@]}" \
     || die "npm could not install $GOV_PKG — the output above says why"
-  ok "$(gov --version 2>/dev/null | head -1 || echo "gov installed")"
-  say "===> 2. [✓] Install the governance client — gov"
+  # Ask the gov npm installed, not whatever `gov` PATH finds first — that can be an old
+  # wrapper, and a looping one never answers (F230).
+  local gov_bin ver=""; gov_bin="$(real_gov_bin || true)"
+  [ -n "$gov_bin" ] && ver="$("$gov_bin" --version 2>/dev/null | head -1)"
+  ok "${ver:-gov installed}"
 
   # Prefer the shell the person is actually in over a shell they have to go and open.
-  local gov_bin; gov_bin="$(command -v gov 2>/dev/null || true)"
   make_reachable "$gov_bin" || true
+  step_end
+}
+
+# ── the gov extension for VS Code (PRJ-121 F197, Policy Owner ruling 2026-12-10) ──────────────
+# Starting or joining a governed project from inside VS Code needs the gov extension (`svayam-gov.governed`).
+# The installer OFFERS it — never installs it unasked: it is the person's editor. Until the extension is on the
+# Marketplace / Open VSX, it comes from this install site (`governed.vsix`, built from the same ref as this
+# script). No VS Code, no terminal to ask on, or a site without the file: nothing is added, and it says so.
+GOV_EXT_ID="svayam-gov.governed"
+vscode_cli() {
+  if command -v code >/dev/null 2>&1; then command -v code; return 0; fi
+  local app
+  for app in "/Applications/Visual Studio Code.app" "$HOME/Applications/Visual Studio Code.app"; do
+    [ -x "$app/Contents/Resources/app/bin/code" ] && { printf '%s\n' "$app/Contents/Resources/app/bin/code"; return 0; }
+  done
+  return 1
+}
+offer_gov_extension() {
+  local code_cli url tmp
+  code_cli="$(vscode_cli)" || return 0
+  if "$code_cli" --list-extensions 2>/dev/null | grep -qix "$GOV_EXT_ID"; then
+    skip "gov extension for VS Code"
+    return 0
+  fi
+  # Only an install site serves the file; the raw GitHub copy of this script has no site beside it.
+  case "$GOV_INSTALL_URL" in
+    https://*/install.sh) case "$GOV_INSTALL_URL" in *raw.githubusercontent.com*) return 0 ;; esac ;;
+    *) return 0 ;;
+  esac
+  url="${GOV_INSTALL_URL%/install.sh}/governed.vsix"
+  if [ "${GOV_YES:-}" != "1" ]; then
+    if ! have_tty; then
+      info "VS Code is here. To start projects from it, add the gov extension: $url"
+      return 0
+    fi
+    say ""
+    say "${DIM}VS Code is on this machine. The gov extension lets you start or join a governed project from it.${RST}"
+    printf '  %s▶ Add the gov extension (%s) to VS Code? [Y/n] : %s' "$ASK" "$GOV_EXT_ID" "$RST" > /dev/tty
+    local ans; read -r ans < /dev/tty || ans=""
+    case "$ans" in
+      [nN]|[nN][oO]) info "Not added. You can add it later from $url"; return 0 ;;
+    esac
+  fi
+  tmp="$(mktemp -d)" || return 0
+  if ! curl -fsSL "$url" -o "$tmp/governed.vsix" 2>/dev/null; then
+    info "The gov extension is not on this install site yet — nothing was added."
+    rm -rf "$tmp"; return 0
+  fi
+  # A vsix is a zip, so it starts "PK". A 200 is not proof: a site that routed this path elsewhere answered with an
+  # HTML page, and VS Code was handed that (PRJ-121 F235).
+  if [ "$(head -c 2 "$tmp/governed.vsix" 2>/dev/null)" != "PK" ]; then
+    info "The install site did not return the gov extension — nothing was added."
+    rm -rf "$tmp"; return 0
+  fi
+  if "$code_cli" --install-extension "$tmp/governed.vsix" >/dev/null 2>&1; then
+    ok "gov extension added to VS Code"
+  else
+    warn "VS Code did not add the gov extension. Add it from: $url"
+  fi
+  rm -rf "$tmp"
 }
 
 # ── run ───────────────────────────────────────────────────────────────────────
@@ -557,37 +662,21 @@ PLATFORM="$(detect_platform)"
 RULE="========================================================================================"
 say ""
 say "$RULE"
-say "${B}  Thank you for your interest in Svayam's governance framework.${RST}"
+say "${HEAD}  Thank you for your interest in Svayam's governance framework.${RST}"
 say "$RULE"
-say "${DIM}  Installing for $PLATFORM. A minute or two on a fresh machine.${RST}"
+say "  Installing for $PLATFORM. A minute or two on a fresh machine."
+say "  Nothing is installed or changed without being shown to you first."
+say "  Some steps only you can do; gov stops and asks."
 say ""
-say "  What to expect:"
-say "  · Nothing is installed or changed without being shown to you first."
-say "  · Each step reports as it completes, so you always know how far along you are."
-say "  · Some steps only you can do — a browser sign-in, an administrator password,"
-say "    a name for your organization. gov will stop and ask."
-say ""
-# THE PLAN, BEFORE THE FIRST QUESTION.
-#
-# gov renders this list too, ticked off from what it can actually see — but gov
-# needs Node, and Node is step 1. So the plan is printed here, where nothing exists
-# yet, and gov takes over the ticking the moment it can run. This copy is the
-# ITINERARY; gov's is the PROGRESS, and gov's is the one that is derived and
-# therefore cannot be wrong.
-say "  These steps will set governance up for your organization, on GitHub and here:"
-say ""
-say "   1. [ ] Install Node version 24"
-say "   2. [ ] Install the governance client — gov"
-say "   3. [ ] Install dependency — git"
-say "   4. [ ] Install dependency — gh, the GitHub CLI"
-say "   5. [ ] Authorize gov for GitHub"
-say "   6. [ ] Configure git"
-say "   7. [ ] Create the governance workspace folder"
-say "   8. [ ] Set your organization up ${DIM}(adopters)${RST} — or bring in your org's ${DIM}(joiners)${RST}"
-say "          ${DIM}including which AI agents your organization allows${RST}"
-say "   9. [ ] Finish setting up this machine"
-say ""
-say "${DIM}  Steps 3 onward are gov's own; it shows this list again, ticked off, at the end.${RST}"
+# THE PLAN, BEFORE THE FIRST QUESTION (F239: steps 1-6 only). What happens after them depends on a choice not
+# yet made — set an organization up, or join one — so those steps are listed once it is made, not guessed at here.
+say "   1. Install Node $NODE_MAJOR"
+say "   2. Install gov, the governance client"
+say "   3. Install git"
+say "   4. Install gh, the GitHub CLI"
+say "   5. Authorize gov for GitHub"
+say "   6. Configure git"
+say "  Then your organization: set it up, or join it. Its steps are listed once you choose."
 say ""
 
 # A GATE SO THE PLAN CAN BE READ BEFORE IT SCROLLS AWAY.
@@ -608,18 +697,8 @@ if ! confirm "Continue"; then
   exit 0
 fi
 
-say ""
-say "$RULE"
-say "${B}                          Starting install${RST}"
-say "$RULE"
-
-step "Checking what you already have"
 install_node "$PLATFORM"
 install_gov
-
-say ""
-say "${GRN}${B}gov is installed.${RST}"
-say ""
 
 # THE SET-UP CODE FROM gov web (#391). The Install page puts a one-time code in front of
 # this command — `GOV_SETUP_CODE=… GOV_SETUP_ISSUER=… bash install.sh` — so that gov can
@@ -647,19 +726,20 @@ fi
 finish() {
   say ""
   if [ "$IMMEDIATELY_USABLE" = "1" ]; then
-    say "${GRN}${B}gov is ready in this shell.${RST} Try: ${B}gov${RST}"
+    say "${HEAD}gov is ready in this shell.${RST}"
+    act "Try: $(cmd gov)"
     say ""
     return
   fi
   if [ -n "$PROFILE_TOUCHED" ]; then
-    say "${YEL}${B}One last thing.${RST} This shell was started before gov was installed,"
-    say "so it does not know about it yet. Run:"
+    say "${HEAD}One last thing.${RST} This shell was started before gov was installed,"
+    say "so it does not know about it yet."
     say ""
-    say "    ${B}source $(tilde "$PROFILE_TOUCHED")${RST}"
+    act "Run: $(cmd "source $(tilde "$PROFILE_TOUCHED")")"
     say ""
-    say "…or just open a new terminal. Then ${B}gov${RST} will work."
+    act "…or just open a new terminal. Then $(cmd gov) will work."
   else
-    say "Run ${B}gov${RST} on its own to open the menu — start there if you are new."
+    act "Run $(cmd gov) on its own to open the menu — start there if you are new."
   fi
   say ""
 }
@@ -691,10 +771,8 @@ if [ "${GOV_NO_FIX:-}" = "1" ]; then
   gov doctor || true
   finish
 elif have_tty; then
-  say "${B}One more step: the tools gov needs on this machine.${RST}"
-  say "${DIM}You will be shown each command and asked before anything runs.${RST}"
-  say ""
   gov doctor --fix < /dev/tty || true
+  offer_gov_extension || true
 
   # AND KEEP GOING. The environment being ready is not what anyone came for — it is
   # the toll on the way to setting their organization up. Stopping here, with a
@@ -706,16 +784,16 @@ elif have_tty; then
   # used to be `gov list`, a verb with no help page that the menu no longer offers
   # (#257): a machine that was already set up printed a project list and stopped.
   say ""
-  say "${B}Next: your organization.${RST}"
+  say "${HEAD}Next: your organization.${RST}"
   say "${DIM}gov will ask whether you are adopting the framework or joining an existing setup.${RST}"
   say "${DIM}There is an option for 'I am not sure' — it only explains, and changes nothing.${RST}"
   say ""
-  printf '  Continue now? [Y/n] '
+  printf '  %s▶ Continue now? [Y/n] %s' "$ASK" "$RST"
   read -r go < /dev/tty || go=""
   case "$go" in
     [nN]|[nN][oO])
       say ""
-      say "Stopped here. When you are ready, run: ${B}gov${RST}"
+      act "Stopped here. When you are ready, run: $(cmd gov)"
       ;;
     *)
       say ""
@@ -728,7 +806,7 @@ else
   step "gov doctor"
   gov doctor || true
   say ""
-  say "No terminal here, so nothing was changed. To finish setting this machine up:"
-  say "  ${B}gov doctor --fix${RST}"
+  say "No terminal here, so nothing was changed."
+  act "To finish setting this machine up, run: $(cmd "gov doctor --fix")"
   finish
 fi

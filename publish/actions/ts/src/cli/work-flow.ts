@@ -21,7 +21,8 @@ import type { GitRead } from "./policy-gate-io.js";
 import { AGENT_CATALOG, CURSOR_GUI, agentStatuses, approvedAgents, offerable, installable, menuLines, nothingInstalledLines, type AgentCandidate } from "./agent-catalog.js";
 import { approvedIdOf, chooseAgent, choiceExplanation, type ChoiceResult } from "./agent-choice.js";
 import { readLastAgent, writeLastAgent } from "./last-agent.js";
-import { pickerDefault, pickerLines, pickerPrompt, pickerRows, resolvePickerAnswer } from "./agent-picker.js";
+import { lastWay, needsWayQuestion, onlyWay, pickerDefault, pickerLines, pickerPrompt, pickerRows, resolvePickerAnswer, resolveWayAnswer, wayDefault, wayLines, wayPrompt, type PickerRow as AgentRow } from "./agent-picker.js";
+import { agentIdOfKind, vscodeCli, wayPhrase, type AgentWay } from "./agent-ways.js";
 import { accountFailureLine } from "./agent-account.js";
 import { structureOnlyLines, TURN_AGENTS_ON } from "./approve-agents-step.js";
 import { defaultAgent } from "../config/approved-agents.js";
@@ -34,7 +35,7 @@ import {
   type PickerRow, type PickerSettings,
 } from "./project-picker.js";
 import { inForce, type RuleRow } from "../rules/model/rule-row.js";
-import { runCaptureAsync, type CapturedRun } from "../run-process.js";
+import { runCapture, runCaptureAsync, type CapturedRun } from "../run-process.js";
 import { lastUsedLabel, orderLocal, scanLocalProjects, type LocalProject } from "../lifecycle/local-projects.js";
 
 /**
@@ -83,6 +84,29 @@ export interface WorkFlowDeps {
   readonly prompt: (q: string) => Promise<string>;
   /** Is this command on PATH? Injected, so the menu is decidable in a test (#195). */
   readonly hasTool?: (cmd: string) => boolean;
+  /**
+   * VS Code's command line on this machine — on PATH or inside the app — or null when VS Code is absent (F232).
+   * Absent from the deps: no VS Code, so no agent offers its "in VS Code" way.
+   */
+  readonly vscodeCli?: () => string | null;
+  /** Is this extension in VS Code already? Asked only for a VS Code way the person chose (F232). */
+  readonly vscodeHasExtension?: (id: string) => boolean;
+  /**
+   * Add an extension to VS Code — called ONLY after the person said yes (Policy Owner, 2026-12-10: "before adding the
+   * agent's extension, you must get the user's permission"). True when it is now there.
+   */
+  readonly addVscodeExtension?: (id: string) => boolean;
+  /**
+   * Open a vendor's download page in the browser (F237) — only after the person's yes. False when nothing could open
+   * it; gov prints the address either way, because it never guesses whether a browser is there.
+   */
+  readonly openPage?: (url: string) => boolean;
+  /**
+   * This machine as a vendor's download page names it — "Linux arm64" (F238). Said only when the page could NOT be
+   * opened here: the address is then opened somewhere else (over SSH, on the laptop), and a vendor page picks the
+   * build from THAT browser's system, so without this line the person downloads the laptop's build for this machine.
+   */
+  readonly machine?: string;
   /** The environment, for reporting a missing key without ever reading its value. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -208,7 +232,28 @@ export interface WorkFlowOpts {
    *  says "Continue the current project" in PROJECT context; the flow used to list every project anyway
    *  (a walk, 2026-09-22). With this set, Work goes straight to it. */
   readonly currentProject?: string;
+  /**
+   * Told, once, how the flow ended — as data, beside the lines it prints (PRJ-121 F197, Policy Owner 2026-12-02).
+   *
+   * `gov ide open` IS `gov work --project … --no-launch`; it must not become a second copy of this flow that a later
+   * fix reaches only half of. But an IDE plugin needs the ending as a fact it can branch on (the project folder, the
+   * kickoff prompt, "this needs --seed"), not as prose meant for a person. So the flow reports the outcomes it
+   * already decides, at the line where it decides them, and every other caller passes nothing and is unchanged.
+   */
+  readonly onOutcome?: (o: WorkOutcome) => void;
 }
+
+/** How a work flow ended, for {@link WorkFlowOpts.onOutcome}. Every kind is one the flow already prints. */
+export type WorkOutcome =
+  | { readonly kind: "ready"; readonly projectId: string; readonly projectDir: string; readonly kickoffPrompt: string; readonly setUp: "seeded" | "joined" | "already-here" }
+  | { readonly kind: "needs-seed"; readonly projectId: string }
+  | { readonly kind: "seed-blocked"; readonly projectId: string; readonly lines: readonly string[] }
+  | { readonly kind: "no-access"; readonly projectId: string }
+  | { readonly kind: "no-match"; readonly pattern: string; readonly available: readonly string[] }
+  | { readonly kind: "ambiguous"; readonly pattern: string; readonly matches: readonly string[] }
+  | { readonly kind: "branch-unknown"; readonly projectId: string }
+  | { readonly kind: "github-unreachable"; readonly failure: string }
+  | { readonly kind: "setup-failed"; readonly projectId: string; readonly step: "seed" | "join"; readonly code: number };
 
 // `matchProjects` moved to `project-picker.ts` with the rest of the matching, and is re-exported here
 // because every caller and test already imports it from this module. The picker's `/text` search is a
@@ -449,6 +494,25 @@ export interface LaunchSpec {
    * and had nowhere to put it.
    */
   readonly promptText: string;
+  /** A VS Code way (F232): the extension to make sure of, through VS Code's own command, before VS Code opens. */
+  readonly ensureExtension?: { readonly cli: string; readonly id: string };
+  /**
+   * F234: after the window opens, `<cli> --open-url <url>` — the agent's panel with the session-start prompt filled in.
+   * When present the prompt travels this way, so `promptToPaste` is absent.
+   */
+  readonly openUrl?: { readonly cli: string; readonly url: string };
+  /**
+   * F236: this release of the agent cannot take the first message, so the caller puts `promptToPaste` on the
+   * clipboard and says how to skip the step next time (`updateHint`).
+   */
+  readonly clipboardPrompt?: { readonly tool: string; readonly updateHint?: string };
+}
+
+/** `<cmd> <argv>`'s output (stdout + stderr), or null when it cannot run. Short: a help screen, not a session. */
+export function helpTextOf(cmd: string, argv: readonly string[]): string | null {
+  const r = runCapture(cmd, argv, { timeoutMs: 5000, pgm: "gov-work:cli:work-flow", fn: "helpTextOf" });
+  if (r.notFound || r.timedOut || r.error) return null;
+  return `${r.stdout}${r.stderr}`;
 }
 
 /**
@@ -494,6 +558,9 @@ export function agentLaunchSpec(
   catalog: readonly AgentCandidate[] = AGENT_CATALOG,
   exists: (p: string) => boolean = fs.existsSync,
   platform: NodeJS.Platform = process.platform,
+  // The launch passes `helpTextOf`; the default reads nothing, so this function stays pure and a test never depends
+  // on which agent release the machine running it happens to have.
+  helpOf: (cmd: string, argv: readonly string[]) => string | null = () => null,
 ): LaunchSpec | null {
   if (agent === "shell") return { cmd: env.SHELL || fallbackShell(exists, platform, env), args: [], detached: false, promptText: inject };
   // The Cursor EDITOR opened on the project dir. Not a catalog entry of its own: the policy approves
@@ -507,6 +574,31 @@ export function agentLaunchSpec(
   // opens in another window and leaves the instruction on screen.
   if (agent === "cursor-gui") return { cmd: "cursor", args: [cwd], detached: true, promptToPaste: inject, promptText: inject };
 
+  // ANOTHER WAY TO RUN AN APPROVED AGENT (PRJ-121 F232): its extension in VS Code, or its own editor. Both open the
+  // project folder in a window of their own; the agent there reads the same rules file as its CLI (harnessFileFor).
+  if (agent.includes("@")) {
+    const c = catalog.find((a) => a.id === agent.slice(0, agent.indexOf("@")));
+    if (!c?.cmd) return null;
+    if (agent.endsWith("@vscode")) {
+      const v = c.variants?.find((x) => x.kind === "extension" && (x.hosts ?? []).includes("code") && x.extensionId);
+      if (!v?.extensionId) return null;
+      // The app's own command when it is there (macOS does not put `code` on PATH), else `code` from PATH.
+      const cli = vscodeCli(() => false, exists, platform, env.HOME) ?? "code";
+      const ensureExtension = { cli, id: v.extensionId };
+      // F234 (Policy Owner, 2026-12-10): open the AGENT, not just the folder — VS Code otherwise shows its own default
+      // chat (Copilot), and the protocol waits for someone to find the agent and type.
+      if (v.openPromptUrl) {
+        const url = v.openPromptUrl.replace("{prompt}", encodeURIComponent(inject));
+        return { cmd: cli, args: [cwd], detached: true, promptText: inject, ensureExtension, openUrl: { cli, url } };
+      }
+      return { cmd: cli, args: [cwd], detached: true, promptToPaste: inject, promptText: inject, ensureExtension };
+    }
+    if (agent.endsWith("@editor")) {
+      const v = c.variants?.find((x) => x.kind === "editor" && x.cmd);
+      return v?.cmd ? { cmd: v.cmd, args: [cwd], detached: true, promptToPaste: inject, promptText: inject } : null;
+    }
+    return null;
+  }
   const c = catalog.find((a) => a.id === agent);
   if (!c?.cmd || c.launch === "none") return null;
   if (c.launch === "ide") return { cmd: c.cmd, args: [cwd], detached: true, promptToPaste: inject, promptText: inject };
@@ -514,6 +606,20 @@ export function agentLaunchSpec(
   // which `bob` rejects outright — zero positionals, and the launch died with a usage error
   // after a clean install. An entry that has not been checked launches BARE: the agent still
   // starts in the project, and its harness file is what governs the session anyway.
+  // A ONE-SHOT MODE THAT TAKES ONLY A KEY (F196, ruled 2026-12-02): with no key in the environment, start the
+  // interactive session instead, where the agent's own browser sign-in works. The caller loads a stored key first.
+  if (c.oneShotNeedsCredential && c.interactivePromptArgv && c.credentialEnv && !env[c.credentialEnv]) {
+    // F236: an older release has no prompt argument. A help screen we cannot read is NOT taken as "older" — the
+    // launch then fails loudly in the agent's own words, rather than gov guessing from silence.
+    const probe = c.interactivePromptProbe;
+    const help = probe ? helpOf(c.cmd, probe.helpArgv) : null;
+    if (probe && help !== null && !probe.accepts.test(help)) {
+      const updateHint = c.install?.script ? `curl -fsSL ${c.install.script} | bash` : c.install?.url;
+      return { cmd: c.cmd, args: [...probe.fallbackArgv], detached: false, promptToPaste: inject, promptText: inject,
+        clipboardPrompt: { tool: c.tool, ...(updateHint ? { updateHint } : {}) } };
+    }
+    return { cmd: c.cmd, args: c.interactivePromptArgv.map((a) => a.replaceAll("{prompt}", inject)), detached: false, promptArgvUsed: true, promptText: inject };
+  }
   return c.promptArgv
     ? { cmd: c.cmd, args: c.promptArgv.map((a) => a.replaceAll("{prompt}", inject)), detached: false, promptArgvUsed: true, promptText: inject, ...(c.resume ? { resume: c.resume } : {}) }
     : { cmd: c.cmd, args: [], detached: false, promptToPaste: inject, promptText: inject };
@@ -546,7 +652,7 @@ export const AGENT_FLAG_ALIASES: Readonly<Record<string, AgentKind>> = {
 export function unauthorizedAgentLines(agent: string, authorized: readonly { readonly id: string }[] | null): readonly string[] | null {
   if (agent === "shell") return null;
   const kind = AGENT_FLAG_ALIASES[agent] ?? agent;
-  const id = kind === "cursor-gui" ? "cursor" : kind;
+  const id = kind === "cursor-gui" ? "cursor" : kind.includes("@") ? kind.slice(0, kind.indexOf("@")) : kind;
   const approved = approvedAgents(authorized ? authorized.map((a) => a.id) : null);
   if (approved.ids.includes(id)) return null;
   const list = approved.ids.length ? approved.ids.join(", ") : "none";
@@ -563,6 +669,13 @@ export function unauthorizedAgentLines(agent: string, authorized: readonly { rea
 export function agentKindFromFlag(named: string, catalog: readonly AgentCandidate[] = AGENT_CATALOG): AgentKind | null {
   const alias = AGENT_FLAG_ALIASES[named];
   if (alias) return alias;
+  // A WAY, NAMED (F232): `claude-code@vscode`, `ibm-bob@editor` — when the catalog says the agent runs that way.
+  const m = /^([a-z0-9-]+)@(vscode|editor)$/.exec(named);
+  if (m) {
+    const c = catalog.find((a) => a.id === m[1] && a.cmd);
+    const has = c?.variants?.some((v) => (m[2] === "vscode" ? v.kind === "extension" && (v.hosts ?? []).includes("code") : v.kind === "editor" && Boolean(v.cmd)));
+    return has ? named : null;
+  }
   return catalog.some((a) => a.id === named && a.cmd) ? named : null;
 }
 
@@ -1028,6 +1141,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
   const { print } = deps;
   const set = pickerSettings(opts);
   const interactive = opts.interactive ?? true;
+  const outcome = (o: WorkOutcome): void => opts.onOutcome?.(o);
   print("");
   print("  Work — start / continue a project");
 
@@ -1089,6 +1203,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
         print(`  '${picked.projectId}' is already cloned here, so gov can open it without GitHub.`);
       } else {
         if (localHits.length > 1) print(`  On this machine: ${localHits.map((l) => l.projectId).join(", ")} — name one exactly.`);
+        outcome({ kind: "github-unreachable", failure });
         return 1;
       }
     }
@@ -1103,12 +1218,14 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
       if (hits.length === 0) {
         print(`  No project matches '${opts.projectPattern}'.`);
         if (all.length) print(`  Available: ${all.slice(0, 10).map((i) => i.projectId).join(", ")}${all.length > 10 ? ", …" : ""}`);
+        outcome({ kind: "no-match", pattern: opts.projectPattern, available: all.map((i) => i.projectId) });
         return 1;
       }
       if (hits.length === 1) { picked = hits[0]!; decide("project", picked.projectId, `--project=${opts.projectPattern} matched one`, "gov-work:cli:work-flow", "runWorkFlow", { candidates: all.length }); }
       else if (!interactive) {
         print(`  '${opts.projectPattern}' matches ${hits.length} projects: ${hits.map((i) => i.projectId).join(", ")}`);
         print("  Narrow the pattern — with no terminal there is nobody to ask.");
+        outcome({ kind: "ambiguous", pattern: opts.projectPattern, matches: hits.map((i) => i.projectId) });
         return 2;
       } else {
         print("");
@@ -1145,6 +1262,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
   if (!fromLocal && !deps.canWriteBoard(p.boardNumber)) {
     print(`  You don't have write access to '${p.title}' (its GitHub Project board).`);
     print("  Ask an owner to grant access (`gov manage`), then retry.");
+    outcome({ kind: "no-access", projectId: p.projectId });
     return 1;
   }
   // SKIPPED IS NOT THE SAME AS PASSED, and the difference has to be visible (2026-09-28). The zero-call promise
@@ -1177,6 +1295,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     print(`  gov could not check whether '${p.projectId}' has been seeded — the governance repo's remote did not answer`);
     print(`  for its project branch ${deriveBranch(p.projectId)} (offline, or no access to the repo?).`);
     print(`  Check your connection and your sign-in (${GH_SIGNIN_HINT}), then retry.`);
+    outcome({ kind: "branch-unknown", projectId: p.projectId });
     return 1;
   }
 
@@ -1189,20 +1308,23 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     if (blocked) {
       print(`  '${p.projectId}' has not been started yet, and it cannot be started here:`);
       for (const line of blocked) print(line);
+      outcome({ kind: "seed-blocked", projectId: p.projectId, lines: blocked });
       return 1;
     }
     // SEEDING IS ORG-VISIBLE — branches in every repo, an anchor issue, an assignment. Choosing a
     // `(not started)` entry from the menu IS consent; a regex that happened to match one is not. So a
     // pattern-selected project asks first, and with no terminal it refuses and names the flag.
     if (opts.projectPattern && !opts.seedOk) {
-      const msg = `  '${p.projectId}' has not been started by anyone yet — seeding creates branches, an anchor issue and assigns you.`;
+      const consent = seedConsent(p.projectId);
+      const msg = `  ${consent.text}`;
       if (!interactive) {
         print(msg);
         print(`  Authorise it explicitly:  gov work --project=${opts.projectPattern} --seed`);
+        outcome({ kind: "needs-seed", projectId: p.projectId });
         return 1;
       }
       print(msg);
-      const yes = (await deps.prompt("  Start it now? (y/N) ")).trim().toLowerCase();
+      const yes = (await deps.prompt(`  ${consent.confirm}? (y/N) `)).trim().toLowerCase();
       if (!/^y(es)?$/.test(yes)) { print("  Left alone."); return 0; }
     }
     print(`  Initializing '${p.title}' (seed → branch → clone)…`);
@@ -1237,7 +1359,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
         print("  Left alone. Add it to org-config.yaml yourself when you are ready.");
       }
     }
-    if (code !== 0) return code;
+    if (code !== 0) { outcome({ kind: "setup-failed", projectId: p.projectId, step: "seed", code }); return code; }
   } else if (state === "not-cloned") {
     // THE BOARD URL, NOT THE ID (#206). `join` opens with `parseBoardUrl`, so an id got as far
     // as "Not a GitHub Project URL: PRJ-5-…" and no further. The seed call above always passed
@@ -1245,7 +1367,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     // machine through it.
     print(`  Cloning your workspace for '${p.projectId}'…`);
     const code = await deps.run(["join", p.url]);
-    if (code !== 0) return code;
+    if (code !== 0) { outcome({ kind: "setup-failed", projectId: p.projectId, step: "join", code }); return code; }
   }
 
   // So an agent launched at <project> — OR inside any of its code-repo clones — runs session-start.
@@ -1268,6 +1390,7 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
   if (opts.noLaunch) {
     decide("launch", "none", "--no-launch: the project is set up and nothing is started", "gov-work:cli:work-flow", "runWorkFlow", { project: p.projectId });
     print("  (--no-launch: nothing started. Work there with `gov task <issue-url>` and `gov merge <issue-url>`.)");
+    outcome({ kind: "ready", projectId: p.projectId, projectDir, kickoffPrompt: kickoff(), setUp: seededNow ? "seeded" : state === "not-cloned" ? "joined" : "already-here" });
     return 0;
   }
 
@@ -1335,24 +1458,39 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
   const approved = approvedAgents(approvedList ? approvedList.map((a) => a.id) : null);
   const lastUsed = seededNow ? null : readLastAgent(deps.fs, deps.config.agentWorkRoot, deps.me, p.projectId);
   const toolName = (id: string): string => (id === "cursor-gui" ? CURSOR_GUI.tool : AGENT_CATALOG.find((a) => a.id === id)?.tool ?? id);
+  // THE WAYS EACH AGENT RUNS (F232): the terminal, VS Code, its own editor — as this machine has them.
+  const here = { hasTool: deps.hasTool ?? (() => false), vscode: { cli: deps.vscodeCli?.() ?? null } };
+  /** "Claude Code in VS Code", "Cursor, the Cursor editor", "IBM Bob" for a plain CLI kind. */
+  const kindPhrase = (kind: string, ways: readonly AgentWay[] = []): string => {
+    const tool = toolName(agentIdOfKind(kind));
+    const way = ways.find((w) => w.kind === kind);
+    return way && kind !== agentIdOfKind(kind) ? wayPhrase(tool, way) : kind === "cursor-gui" ? CURSOR_GUI.tool : tool;
+  };
   const cursorGui = approved.ids.includes("cursor") && (deps.hasTool?.("cursor") ?? false);
   const offer = [...offerable(statuses, approved.ids)];
   if (cursorGui) offer.push({ candidate: CURSOR_GUI, installed: true, credentialPresent: null });
   const blocked: string[] = [];
   const justInstalled = new Set<string>();
   /** A silent choice as a launch kind: last time's Cursor editor stays the editor when it is still here. */
-  const launchOf = (d: ChoiceResult): AgentKind =>
-    d.source === "last-used" && lastUsed === "cursor-gui" && cursorGui && d.id === approvedIdOf(lastUsed) ? "cursor-gui" : kindOf(offer, d.id!);
+  const launchOf = (d: ChoiceResult): AgentKind => {
+    if (d.source === "last-used" && lastUsed && d.id === approvedIdOf(lastUsed)) {
+      // Last time's way, when it is still here as it was: the Cursor editor, or an agent in VS Code or its editor.
+      if (lastUsed === "cursor-gui" && cursorGui) return "cursor-gui";
+      const ways = orgList ? pickerRows(orgList, statuses, lastUsed, [], here).find((r) => r.id === d.id)?.ways ?? [] : [];
+      if (lastUsed !== d.id && ways.some((w) => w.kind === lastUsed && w.state === "installed")) return lastUsed;
+    }
+    return kindOf(offer, d.id!);
+  };
 
   /** Launch; an account failure is said plainly and remembered, so the list can leave that agent out. */
   const start = async (kind: AgentKind): Promise<number | "blocked"> => {
     // Remembered as soon as it is chosen, so next time on this project Enter is this one (a shell is not an agent).
     if (kind !== "shell") writeLastAgent(deps.fs, deps.config.agentWorkRoot, deps.me, p.projectId, kind);
-    print(`  Launching ${kind === "cursor-gui" ? "Cursor (GUI)" : kind} in ${projectDir}…`);
+    print(`  Launching ${kind === "cursor-gui" ? "Cursor (GUI)" : kind.includes("@") ? kindPhrase(kind, orgList ? pickerRows(orgList, statuses, null, [], here).flatMap((r) => r.ways) : []) : kind} in ${projectDir}…`);
     const r = await launch(kind, projectDir, kickoff());
     if (typeof r === "number") return r;
     print("");
-    print(`  ${accountFailureLine(kind === "cursor-gui" ? "cursor" : kind, r)}`);
+    print(`  ${accountFailureLine(agentIdOfKind(kind), r)}`);
     log("warn", "the agent's account stopped it", "gov-work:cli:work-flow", "runWorkFlow", { agent: kind, reason: r.reason });
     blocked.push(kind);
     return "blocked";
@@ -1360,12 +1498,94 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
 
   const label = `${/^(PRJ-\d+)/i.exec(p.projectId)?.[1] ?? p.projectId} (approved by ${deps.config.orgName || deps.config.githubOrg})`;
 
+  /**
+   * The second question (F232): how the chosen agent runs. Skipped when only one way can be taken. Returns the way,
+   * or null when the answer was no answer (the caller counts it as a miss and shows the list again).
+   */
+  const chooseWay = async (row: AgentRow): Promise<AgentWay | null> => {
+    const one = onlyWay(row.ways);
+    if (one && !needsWayQuestion(row.ways)) return one;
+    const def = wayDefault(row.ways, lastUsed);
+    print("");
+    for (const line of wayLines(row.name, row.ways, lastUsed)) print(line);
+    const i = resolveWayAnswer(await deps.prompt(wayPrompt(row.ways, def)), row.ways, def);
+    if (i === null) { print(`  ✗ Choose a number from 1 to ${row.ways.length}.`); return null; }
+    return row.ways[i]!;
+  };
+
+  /**
+   * Install a CLI way the person chose, with their yes. True when it is now ready. A way gov cannot install (an
+   * editor, VS Code) says where to get it instead.
+   */
+  const ready = async (row: AgentRow, way: AgentWay): Promise<boolean> => {
+    // A VS CODE WAY NEEDS THE AGENT'S EXTENSION — ADDED ONLY WITH A YES (Policy Owner, 2026-12-10). VS Code is the
+    // person's editor; what goes into it is theirs to agree to, exactly like installing an agent's CLI.
+    if (way.extensionId && way.state === "installed" && !justInstalled.has(way.kind) && deps.vscodeHasExtension && !deps.vscodeHasExtension(way.extensionId)) {
+      const yes = (await deps.prompt(`  ${row.name} needs its VS Code extension (${way.extensionId}). Add it to VS Code now? [Y/n] : `)).trim();
+      if (/^n(o)?$/i.test(yes)) { print(`  Not added. Add ${way.extensionId} from VS Code's Extensions view, or choose another way.`); return false; }
+      if (!deps.addVscodeExtension?.(way.extensionId)) { print(`  VS Code could not add ${way.extensionId} — add it from its Extensions view, or choose another way.`); return false; }
+      justInstalled.add(way.kind);
+      print(`  ✓ ${way.extensionId} is in VS Code.`);
+      return true;
+    }
+    if (way.state === "installed" || justInstalled.has(way.kind)) return true;
+    const what = wayPhrase(row.name, way);
+    // A WAY GOV CANNOT INSTALL (F237, ruled 2026-12-11): with a yes, open the vendor's page, wait while the person
+    // installs it, and check again. gov never downloads or runs a vendor's app installer itself.
+    if (way.state === "manual") {
+      if (!way.url) { print(`  gov cannot install ${what} itself, and knows no page to get it from.`); return false; }
+      const open = (await deps.prompt(`  ${what} is not installed, and gov cannot install it. Open its download page? [Y/n] : `)).trim();
+      if (/^n(o)?$/i.test(open)) return false;
+      const opened = deps.openPage?.(way.url) ?? false;
+      print(`  ${opened ? "Opened" : "Open this page in your browser"}: ${way.url}`);
+      if (!opened && deps.machine) print(`  Choose the ${deps.machine} download — that is this machine.`);
+      await deps.prompt(`  Install ${what}, then press Enter here : `);
+      const isHere = way.extensionId ? Boolean(deps.vscodeCli?.()) : Boolean(way.cmd && deps.hasTool?.(way.cmd));
+      if (!isHere) { print(`  ${what} is still not found here.`); return false; }
+      print(`  ✓ ${what} is here.`);
+      // A VS Code way still needs its extension — asked for next, with its own yes (and marked ready there).
+      if (way.extensionId) return ready(row, { ...way, state: "installed" });
+      justInstalled.add(way.kind);
+      return true;
+    }
+    if (!deps.installAgent) { print(`  Install it with:  gov agent install ${row.id}`); return false; }
+    const yes = (await deps.prompt(`  Install ${row.name} now? [Y/n] : `)).trim();
+    if (/^n(o)?$/i.test(yes)) return false;
+    if (!(await deps.installAgent(row.id, deps.ask))) {
+      // INSTALLED IS NOT READY (#200): the lines above say what it still needs. Back to the list.
+      print(`  ${row.name} is not ready yet — the lines above say what it still needs.`);
+      return false;
+    }
+    justInstalled.add(way.kind);
+    print(`  ✓ ${row.name} is ready.`);
+    return true;
+  };
+
+  /**
+   * The chosen way made ready — or, when it is not (declined, or still missing), ANOTHER WAY of the same agent that is
+   * installed, offered with a yes (F237). Null when neither: the caller says so and shows the list again.
+   */
+  const readyWay = async (row: AgentRow, way: AgentWay): Promise<AgentWay | null> => {
+    if (await ready(row, way)) return way;
+    const other = row.ways.find((w) => w.kind !== way.kind && (w.state === "installed" || justInstalled.has(w.kind)));
+    if (!other) return null;
+    const yes = (await deps.prompt(`  Use ${wayPhrase(row.name, other)} instead? [Y/n] : `)).trim();
+    if (/^n(o)?$/i.test(yes)) return null;
+    return (await ready(row, other)) ? other : null;
+  };
+
+  /** The rows, with any CLI gov installed during this run counted as installed. */
+  const rowsNow = (list: readonly { readonly id: string; readonly default?: boolean }[]): AgentRow[] =>
+    pickerRows(list, statuses, lastUsed, blocked.map(agentIdOfKind), here).map((r) => {
+      const ways = r.ways.map((w) => (justInstalled.has(w.kind) ? { ...w, state: "installed" as const } : w));
+      return ways.some((w, i) => w !== r.ways[i]) ? { ...r, ways, state: "installed" as const } : r;
+    });
+
   /** The picker: every approved agent, less any whose account stopped it. Bounded — it never loops on a stream. */
   const picker = async (list: readonly { readonly id: string; readonly default?: boolean }[]): Promise<number> => {
     let misses = 0;
     for (;;) {
-      const st = statuses.map((s) => (justInstalled.has(s.candidate.id) ? { ...s, installed: true } : s));
-      const rows = pickerRows(list, st, lastUsed, blocked, cursorGui);
+      const rows = rowsNow(list);
       if (!rows.some((r) => r.state !== "unlaunchable")) {
         print("");
         print(blocked.length ? "  No other approved agent to offer here." : "  None of your organization's approved agents can be started from gov.");
@@ -1378,28 +1598,21 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
         return exitOf(await launch("shell", projectDir, kickoff()));
       }
       const def = pickerDefault(rows, lastUsed, defaultAgent(list));
+      const last = lastWay(rows, lastUsed);
       print("");
       for (const line of pickerLines(rows, label)) print(line);
-      const i = resolvePickerAnswer(await deps.prompt(pickerPrompt(rows, def)), rows, def);
+      const raw = await deps.prompt(pickerPrompt(rows, def, last));
+      const i = resolvePickerAnswer(raw, rows, def);
       if (i === null) { misses++; print(`  ✗ Choose a number from 1 to ${rows.length}.`); continue; }
       const row = rows[i]!;
       if (row.state === "unlaunchable") { misses++; print(`  gov cannot start ${row.name} — use it outside gov, or choose another.`); continue; }
-      if (row.state === "manual") { misses++; print(`  gov cannot install ${row.name} itself — install it from ${row.url ?? "the vendor's site"}, then run gov work again.`); continue; }
-      if (row.state === "installable") {
-        if (!deps.installAgent) { misses++; print(`  Install it with:  gov agent install ${row.id}`); continue; }
-        const yes = (await deps.prompt(`  Install ${row.name} now? [Y/n] : `)).trim();
-        if (/^n(o)?$/i.test(yes)) { misses++; continue; }
-        if (!(await deps.installAgent(row.id, deps.ask))) {
-          // INSTALLED IS NOT READY (#200): the lines above say what it still needs. Back to the list.
-          misses++;
-          print(`  ${row.name} is not ready yet — the lines above say what it still needs.`);
-          continue;
-        }
-        justInstalled.add(row.id);
-        print(`  ✓ ${row.name} is ready.`);
-      }
-      decide("agent", row.launch, "asked", "gov-work:cli:work-flow", "runWorkFlow", { offered: rows.map((r) => r.launch), blocked });
-      const r = await start(row.launch);
+      // ENTER ON LAST TIME'S AGENT OPENS LAST TIME'S WAY — one key for a returning person (F232, condition 1).
+      const way = raw.trim() === "" && last && last.row === i ? last.way : await chooseWay(row);
+      if (!way) { misses++; continue; }
+      const took = await readyWay(row, way);
+      if (!took) { misses++; continue; }
+      decide("agent", took.kind, "asked", "gov-work:cli:work-flow", "runWorkFlow", { offered: rows.map((r) => r.launch), ways: row.ways.map((w) => w.kind), blocked });
+      const r = await start(took.kind);
       if (r !== "blocked") return r;
       misses = 0;
     }
@@ -1446,13 +1659,18 @@ export async function runWorkFlow(rawDeps: WorkFlowDeps, opts: WorkFlowOpts = {}
     // Cursor's CLI and editor are one approval: last time's form if it is here, else the CLI, else the editor.
     // One approved but NOT installed still goes to the list, because installing it is the person's to agree to.
     if (orgList.length === 1) {
-      const only = orgList[0]!.id;
-      const here = offer.filter((o) => o.candidate.id === only).map((o) => (o.candidate === CURSOR_GUI ? "cursor-gui" : o.candidate.id));
-      if (here.length) {
-        const kind = lastUsed && here.includes(lastUsed) ? lastUsed : here[0]!;
-        print(`  Opening ${toolName(kind)} — the only agent your organization approves.`);
-        decide("agent", kind, "only-one", "gov-work:cli:work-flow", "runWorkFlow", { offered: here });
-        return after(await start(kind));
+      const row = rowsNow(orgList)[0];
+      const installed = row ? row.ways.filter((w) => w.state === "installed") : [];
+      if (row && installed.length) {
+        // Last time's way when it is here; else the only installed way; else the second question (F232).
+        const kept = installed.find((w) => w.kind === lastUsed) ?? (installed.length === 1 && !needsWayQuestion(row.ways) ? installed[0]! : null);
+        const chosen = kept ?? await chooseWay(row);
+        const way = chosen ? await readyWay(row, chosen) : null;
+        if (way) {
+          print(`  Opening ${kindPhrase(way.kind, row.ways)} — the only agent your organization approves.`);
+          decide("agent", way.kind, "only-one", "gov-work:cli:work-flow", "runWorkFlow", { offered: row.ways.map((w) => w.kind) });
+          return after(await start(way.kind));
+        }
       }
     }
     return picker(orgList);
@@ -1507,4 +1725,35 @@ const exitOf = (r: LaunchResult): number => (typeof r === "number" ? r : 1);
 function kindOf(offer: readonly { readonly candidate: AgentCandidate }[], id: string): AgentKind {
   const picked = offer.find((o) => o.candidate.id === id)?.candidate;
   return picked === CURSOR_GUI ? "cursor-gui" : id;
+}
+
+/**
+ * THE ONE WORDING OF "START THIS PROJECT?" (PRJ-121 F197, Policy Owner ruling 2026-12-02). `gov work` prints it
+ * before seeding, and `gov ide open` sends it in the needs-seed error's `consent` field, so every IDE plugin shows
+ * the person this text instead of keeping its own copy. Change it here and every surface changes with it.
+ */
+export interface SeedConsent {
+  /** A dialog title. */
+  readonly title: string;
+  /** What starting does, and who sees it. */
+  readonly text: string;
+  /** The yes button's label (and `gov work`'s question, with a "?"). */
+  readonly confirm: string;
+}
+
+export function seedConsent(projectId: string): SeedConsent {
+  return {
+    title: `Start ${projectId}?`,
+    text: `'${projectId}' has not been started by anyone yet. Starting it is visible to your whole organization: it creates branches and an anchor issue, and assigns you.`,
+    confirm: "Start it now",
+  };
+}
+
+/**
+ * This machine as download pages name it (F238): "macOS arm64", "Linux x64", "Windows arm64". Node's own names for
+ * the system are not what a vendor's page shows, and an unknown one is passed through rather than guessed.
+ */
+export function machineLabel(platform: string, arch: string): string {
+  const os = ({ darwin: "macOS", linux: "Linux", win32: "Windows" } as Record<string, string>)[platform] ?? platform;
+  return `${os} ${arch}`;
 }

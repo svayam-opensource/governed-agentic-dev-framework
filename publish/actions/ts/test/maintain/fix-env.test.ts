@@ -219,7 +219,7 @@ describe("gov-work — git identity", () => {
 
 describe("gov-work — the consent screen in colour (#204)", () => {
   // eslint-disable-next-line no-control-regex
-  const strip = (s: string): string => s.replace(/\u001b\[\d+m/g, "");
+  const strip = (s: string): string => s.replace(/\u001b\[[0-9;]*m/g, "");
   const plan = planFixes(
     { gitPresent: false, ghPresent: false, ghAuthenticated: false, platform: "linux", osId: "rocky" },
     "dnf",

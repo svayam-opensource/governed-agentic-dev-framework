@@ -12,6 +12,9 @@
  * flows + command runs to injected handlers. (Enterprise catalog/deploy is a
  * SEPARATE CLI, `gov-cicd` — this menu has no knowledge of it.)
  */
+import { askLine, paint, useColor } from "./format.js";
+import { STEP_RULE } from "./checklist.js";
+import { PREFS, specFor, type PrefSpec } from "../preferences.js";
 import { askFns, type AskFns } from "./ask.js";
 import * as readline from "node:readline";
 
@@ -39,12 +42,16 @@ export type Scope = ContextMode;
 export interface MenuFlagArg { readonly name: string; readonly hint: string; readonly optional?: boolean; readonly kind?: "env" }
 /** When a command's SUBJECT has a discoverable value set, the menu offers a picker instead of free-typing:
  *  `project` → the user's assigned projects; `unit` → the catalog's units (§2 value discovery). */
-export type SubjectKind = "project" | "unit";
+export type SubjectKind = "project" | "unit" | "preference";
 export interface SubCommand {
   readonly cmd: string; readonly desc: string; readonly argHint?: string;
   readonly flagArgs?: readonly MenuFlagArg[];
   readonly subs?: readonly SubCommand[]; readonly scopes?: readonly Scope[];
   readonly subjectKind?: SubjectKind;
+  /** The command changes which org is active, so the header would be stale: the menu ends after it (F240). */
+  readonly endsMenu?: boolean;
+  /** For a `preference` subject: also ask for the new value, offering what the setting accepts (F240). */
+  readonly asksValue?: boolean;
 }
 export type MenuAction =
   | { readonly kind: "guided"; readonly key: "work"; readonly label: string; readonly desc: string; readonly hint: string; readonly scopes?: readonly Scope[] }
@@ -73,16 +80,17 @@ export function mainActions(): MenuAction[] {
       // project/governed, so with no workspace resolved Admin vanished — and with it `org use`, the one way OUT
       // of that state. A walk hit it with two orgs registered and a dead one active.
       { cmd: "org", desc: "governance workspaces — switch / add / list / remove", subs: [
-        { cmd: "use", desc: "switch the active org", argHint: "<github_org>" },
+        { cmd: "use", desc: "switch the active org", argHint: "<github_org>", endsMenu: true },
         { cmd: "add", desc: "register a governance workspace", argHint: "<github_org>", flagArgs: [{ name: "home", hint: "gov_repo path, e.g. ~/.acme/gov_repo" }] },
         { cmd: "list", desc: "registered workspaces" },
-        { cmd: "remove", desc: "deregister a workspace", argHint: "<github_org>" },
+        { cmd: "remove", desc: "deregister a workspace", argHint: "<github_org>", endsMenu: true },
       ] },
       { cmd: "doctor", desc: "diagnose this machine — git · gh · workspace · versions" },
       { cmd: "preferences", desc: "your settings — agent · picker · colour · logs", subs: [
         { cmd: "list", desc: "every setting, its value, and whether it is yours" },
-        { cmd: "set", desc: "change one", argHint: "<key>" },
-        { cmd: "reset", desc: "back to gov's default", argHint: "<key>" },
+        // ASKED, NOT TYPED (F240): the setting by number or name, then a value from what it accepts.
+        { cmd: "set", desc: "change one", subjectKind: "preference", asksValue: true },
+        { cmd: "reset", desc: "back to gov's default", subjectKind: "preference" },
         { cmd: "path", desc: "where the file is" },
       ] },
       // `project` (#182): deciding that a project exists is a person's act (intent stays human) — the one thing on
@@ -128,8 +136,6 @@ export function contextEnvs(mode: ContextMode | undefined): string[] {
   return mode === "project" ? ["local"] : ["dev", "uat", "prod"];
 }
 
-const RULE = "─".repeat(72);
-
 /** Human hints for the arg placeholders a leaf command asks for (so `<slug>:` isn't cryptic). */
 const ARG_HELP: Record<string, string> = {
   "<slug>": "a short kebab-case name for this item, e.g. deploy-policy (NOT the org slug)",
@@ -142,43 +148,76 @@ const ARG_HELP: Record<string, string> = {
   "<board-url>": "the GitHub Project board URL",
 };
 
+/**
+ * THE GOV CLIENT IN THE INSTALLER'S COLOURS (PRJ-121 F240, Policy Owner 2026-12-11): a heading in orange, gov's own
+ * lines plain, and cyan only for a question (`askLine`). `color` is off by default so a test reads plain text.
+ */
+const head = (text: string, color: boolean): string => paint(text, "head", color);
+const dim = (text: string, color: boolean): string => paint(text, "dim", color);
+
+/** One numbered line: `     1) name   description`, the shape of every level (F240: no table at the top). */
+const itemLine = (key: string, name: string, width: number, desc: string): string => `     ${key}) ${name.padEnd(width)}  ${desc}`.trimEnd();
+
 /** The header: who, where, which version, which context. Printed ONCE per menu session (and on `c`). */
-export function formatMenuHeader(ctx: MenuContext): string[] {
+export function formatMenuHeader(ctx: MenuContext, color = false): string[] {
   // No org name → the framework's name ONCE, not "X — X" (a walk, 2026-09-22).
   const title = ctx.orgName ? `${ctx.orgName} — Governed Agentic Development Framework` : "Governed Agentic Development Framework";
-  const out: string[] = ["", `  ▸ ${title} (v${ctx.cliVersion ?? "?"})`];
-  const bits = [ctx.githubOrg && `Org: ${ctx.githubOrg}`, ctx.branch && `Branch: ${ctx.branch}`, ctx.user && `User: ${ctx.user}`].filter(Boolean) as string[];
-  if (bits.length) out.push(`  ${bits.join("  |  ")}`);
-  if (ctx.workspaceCount !== undefined) out.push(`  ${ctx.workspaceCount} governance workspace(s) registered — press o to switch the active org.`);
+  const out: string[] = ["", `${head(title, color)} ${dim(`(gov ${ctx.cliVersion ?? "?"})`, color)}`];
   const modeLabel = ctx.mode === "project" ? `PROJECT${ctx.project ? ` (${ctx.project})` : ""}` : ctx.mode === "governed" ? "GOVERNED (org home)" : ctx.mode === "none" ? "no workspace resolved" : undefined;
-  if (modeLabel) out.push(`  Context: ${modeLabel}`);
+  const bits = [ctx.githubOrg && `Org: ${ctx.githubOrg}`, ctx.mode === "project" && ctx.branch && `Branch: ${ctx.branch}`, ctx.user && `User: ${ctx.user}`, modeLabel && `Context: ${modeLabel}`].filter(Boolean) as string[];
+  if (bits.length) out.push(`  ${bits.join("  ·  ")}`);
   return out;
 }
 
-/** The action table + footer — what every return to the main menu shows. */
+/** The actions + footer — what every return to the main menu shows, under a rule. */
 export function formatActionList(ctx: MenuContext): string[] {
   const actions = visibleActions(ctx);
-  const out: string[] = ["", RULE, "", `  ${"Action".padEnd(10)}  ${"Description".padEnd(32)}  Goes to`, `  ${"-".repeat(10)}  ${"-".repeat(32)}  ${"-".repeat(30)}`];
+  const width = Math.max(...actions.map((a) => a.label.length), 5) + 2;
+  const out: string[] = [STEP_RULE];
   actions.forEach((a, i) => {
-    let desc = a.desc;
-    let goesTo = a.kind === "submenu" ? a.commands.map((c) => c.cmd).slice(0, 4).join(" · ") + (a.commands.length > 4 ? " · …" : "") : a.hint;
+    let desc = a.desc.charAt(0).toLowerCase() + a.desc.slice(1);
     if (a.key === "work") {   // adapt the guided flow to the context
       // NONE with orgs REGISTERED is not "set up first" — the fix is choosing one (a walk, 2026-09-22).
       const switchFirst = ctx.mode === "none" && (ctx.workspaceCount ?? 0) > 0;
-      desc = ctx.mode === "project" ? "Continue the current project" : switchFirst ? "Choose a working org first" : ctx.mode === "none" ? "Set up a workspace first" : "Start or continue a project";
-      goesTo = ctx.mode === "project" ? `continue ${ctx.project ?? "this project"}` : switchFirst ? "press o, or Admin → org" : ctx.mode === "none" ? "gov setup" : "pick / seed a project";
+      desc = ctx.mode === "project" ? `continue the current project${ctx.project ? ` (${ctx.project})` : ""}`
+        : switchFirst ? "choose a working org first — press o, or Admin › org"
+        : ctx.mode === "none" ? "set up a workspace first — gov setup" : "start or continue a project";
     }
-    out.push(`  (${i + 1}) ${a.label.padEnd(8)}  ${desc.padEnd(32)}  ${goesTo}`);
+    out.push(itemLine(String(i + 1), a.label, width, desc));
   });
-  out.push("", "  Type a number; o to switch org; c to show the context again; 0 to exit.",
-    "  Command line: `gov help` · `gov <command> --help`", RULE);
+  out.push("     o) switch org   c) context   0) exit",
+    "  Command line: `gov help` · `gov <command> --help`");
   return out;
 }
 
 /** The whole first screen: header + actions. */
-export function formatMainMenu(ctx: MenuContext): string[] {
-  return [...formatMenuHeader(ctx), ...formatActionList(ctx)];
+export function formatMainMenu(ctx: MenuContext, color = false): string[] {
+  return [...formatMenuHeader(ctx, color), ...formatActionList(ctx)];
 }
+
+/** One sub-level: its breadcrumb heading, its commands, and the way back (F240). */
+export function formatLevel(trail: readonly string[], cmds: readonly SubCommand[], color = false): string[] {
+  const width = Math.max(...cmds.map((c) => c.cmd.length));
+  return ["", head(trail.join(" › "), color), ...cmds.map((c, i) => itemLine(String(i + 1), c.cmd, width, c.desc)), "     0) back"];
+}
+
+/** What a setting accepts, as the value question offers it: `[auto | always | never]`, `[true | false]`, `[5–50]`. */
+export function prefChoices(spec: PrefSpec): string {
+  if (spec.kind === "enum") return `[${(spec.values ?? []).join(" | ")}]`;
+  if (spec.kind === "boolean") return "[true | false]";
+  if (spec.kind === "number") return `[${spec.min ?? ""}–${spec.max ?? ""}]`;
+  return "";
+}
+
+/** A setting by its number in the listing or its name; null = no such setting. */
+export function pickPreference(input: string): PrefSpec | null {
+  const n = Number(input);
+  if (Number.isInteger(n) && n >= 1 && n <= PREFS.length) return PREFS[n - 1]!;
+  return specFor(input) ?? null;
+}
+
+/** The last word on leaving the menu, so the way back is on the screen. */
+export const BYE = (color = false): string[] => ["", `  Bye. Start again any time with:  ${paint("gov", "ask", color)}`, ""];
 
 export type TopChoice =
   | { readonly kind: "action"; readonly action: MenuAction }
@@ -254,8 +293,9 @@ function pickFrom<T>(items: readonly T[], input: string, name: (t: T) => string)
  */
 export async function runMenu(ctx: MenuContext, h: MenuHandlers): Promise<number> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  const ask = (q: string): Promise<string> => new Promise((res) => rl.question(q, res));
+  const ask = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
   const w = (l: string): void => void process.stderr.write(`${l}\n`);
+  const color = useColor({ isTty: process.stderr.isTTY === true, env: process.env });
   const isBack = (x: string): boolean => x === "0" || x === "";
 
   /** A leaf: ask for its subject and flags, then run it. BACK when a picker is backed out of or a value refused. */
@@ -271,7 +311,21 @@ export async function runMenu(ctx: MenuContext, h: MenuHandlers): Promise<number
       extra.push("--board", bn);
     }
     // SUBJECT: a discoverable subject (unit / project) → pick from a list (§2 value discovery); else free-text.
-    if (leaf.subjectKind === "project" && ctx.mode === "project" && ctx.project) {
+    if (leaf.subjectKind === "preference") {
+      // ASKED, NOT TYPED (F240): every setting numbered, then its value from what it accepts.
+      PREFS.forEach((p, i) => w(`    ${String(i + 1).padStart(2)}) ${p.key}`));
+      for (;;) {
+        const pick = (await ask("  Which setting? (number or name): ")).trim();
+        if (isBack(pick)) return BACK;
+        const spec = pickPreference(pick);
+        if (spec) { extra.push(spec.key); if (leaf.asksValue) {
+          const v = (await ask(`  New value ${prefChoices(spec)}: `)).trim();
+          if (!v) return BACK;
+          extra.push(v);
+        } break; }
+        w("  no such setting — a number from the list, or its name");
+      }
+    } else if (leaf.subjectKind === "project" && ctx.mode === "project" && ctx.project) {
       extra.push(ctx.project);   // inside a project → operate on THIS one, no prompt
       w(`  project: ${ctx.project}  (current)`);
     } else if (leaf.subjectKind) {
@@ -309,40 +363,44 @@ export async function runMenu(ctx: MenuContext, h: MenuHandlers): Promise<number
       const v = (await ask(`  --${fa.name} (${fa.hint})${fa.optional ? " [optional, blank to skip]" : ""}: `)).trim();
       if (v) extra.push(`--${fa.name}`, v);
     }
-    return await h.runCommand([...cmdPath, ...extra]);
+    const code = await h.runCommand([...cmdPath, ...extra]);
+    // AFTER A COMMAND, THE SAME LEVEL AGAIN (F240): the menu used to end here and drop the person at the shell.
+    // A command that changes the active org still ends it — the header it would redraw is now wrong.
+    if (leaf.endsMenu) return code;
+    w(STEP_RULE);
+    return BACK;
   };
 
   /** A list of commands at one level. A command with `subs` opens the next level; `0` comes back here. */
-  const runLevel = async (title: string, cmds: readonly SubCommand[], path: readonly string[]): Promise<LevelResult> => {
+  const runLevel = async (trail: readonly string[], cmds: readonly SubCommand[], path: readonly string[]): Promise<LevelResult> => {
     for (;;) {
-      w(""); w(`  ${title}:`);
-      cmds.forEach((c, i) => w(`    ${String(i + 1).padStart(2)}) ${c.cmd.padEnd(11)} ${c.desc}`));
-      w("     0) back");
+      for (const l of formatLevel(trail, cmds, color)) w(l);
       const input = (await ask("  Choose: ")).trim();
       if (isBack(input)) return BACK;
       const chosen = pickCmd(cmds, input);
       if (!chosen) { w("  unknown choice"); continue; }
       const r = chosen.subs?.length
-        ? await runLevel(chosen.cmd, chosen.subs, [...path, chosen.cmd])
+        ? await runLevel([...trail, chosen.cmd], chosen.subs, [...path, chosen.cmd])
         : await runLeaf([...path, chosen.cmd], chosen);
-      if (r !== BACK) return r;        // ran something → done; BACK → show THIS level again
+      if (r !== BACK) return r;        // the menu is ending (an org change); BACK → show THIS level again
     }
   };
 
   try {
     let header = true;
     for (;;) {
-      for (const l of header || ctx.headerEvery ? formatMainMenu(ctx) : formatActionList(ctx)) w(l);
+      if (!header && !ctx.headerEvery) w("");
+      for (const l of header || ctx.headerEvery ? formatMainMenu(ctx, color) : formatActionList(ctx)) w(l);
       header = false;
       const top = resolveTopChoice(await ask("  Choose: "), ctx);
-      if (top.kind === "quit") return 0;
+      if (top.kind === "quit") { for (const l of BYE(color)) w(l); return 0; }
       if (top.kind === "unknown") { w("  unknown choice"); continue; }
       if (top.kind === "context") { header = true; continue; }
       if (top.kind === "org") {
         const orgs = h.listOrgs();
         if (orgs.length === 0) { w("  No governance workspaces registered. Add one via Admin → org → add."); continue; }
         for (;;) {
-          w(""); w("  Switch org — registered workspaces:");
+          w(""); w(head("Switch org", color));
           orgs.forEach((o, i) => w(`    ${String(i + 1).padStart(2)}) ${o.org.padEnd(20)} ${o.home}`));
           w("     0) back");
           const pick = (await ask("  Choose: ")).trim();
@@ -359,7 +417,7 @@ export async function runMenu(ctx: MenuContext, h: MenuHandlers): Promise<number
         return await h.runWork(io);
       }
       // submenu → pick a command → run. Commands are already context-filtered (hard-hide), so no guard here.
-      const r = await runLevel(a.label, a.commands, []);
+      const r = await runLevel([a.label], a.commands, []);
       if (r !== BACK) return r;
     }
   } finally {

@@ -30,12 +30,14 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 - [gov preferences](#gov-preferences) — your settings for gov: the agent it launches, the picker, colour, how long logs are kept
 - [gov log](#gov-log) — what gov did — one log per run, on this machine
 - [gov agent](#gov-agent) — which AI agents your org approves, what is installed, and how to add one
+- [gov ide](#gov-ide) — the JSON answers an IDE plugin reads: status, projects, open a project, agents
 - [gov repo](#gov-repo) — install the repository controls framework-specification.md §7.3 requires — or say why the platform will not
 - [gov pack](#gov-pack) — compliance packs (SOC 2 CC8, RBI change management) — list them, or propose adopting one
 - [gov check](#gov-check) — run one rule's checks for the event that fired, install the workflow that runs them, or say whether it is current
 - [gov app](#gov-app) — create the org's GitHub App that lets code repos' checks read the governance rules, check it, and rotate its key
 - [gov evidence](#gov-evidence) — verify the org's signed evidence ledger (free, offline — for auditors too), turn the ledger on for the org, or generate an auditor report (subscription)
 - [gov licence](#gov-licence) — sign in with your gov personal key, see your organization's plan, and install the paid evidence module
+- [gov npm](#gov-npm) — install a Svayam package your licence entitles (gov-cicd, gov-infra) with your gov personal key
 - [gov rules](#gov-rules) — propose rules from your policy prose, render the rule stores into what agents read, and report on them
 - [gov project](#gov-project) — create a project — its board and anchor issue together, assigned to you
 - [gov signal](#gov-signal) — tell another project something — ask, depends, notice; hand items over or merge; list and acknowledge
@@ -78,6 +80,7 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 - [Context: PROJECT, GOVERNED, NONE](#context-project-governed-none) — `gov help context`
 - [Preferences, credentials and state](#preferences-credentials-and-state) — `gov help preferences`
 - [Installing gov on a machine nobody is sitting at](#installing-gov-on-a-machine-nobody-is-sitting-at) — `gov help install`
+- [IDE plugins and what they read from gov](#ide-plugins-and-what-they-read-from-gov) — `gov help ide-plugins`
 
 ---
 
@@ -442,6 +445,54 @@ gov agent approve claude
 
 **See also.** [gov work](#gov-work) · [gov preferences](#gov-preferences)
 
+### gov ide
+
+the JSON answers an IDE plugin reads: status, projects, open a project, agents
+
+```text
+gov ide status | projects [--check-access] | open <project-id> [--seed] [--agent <id>] | agents
+```
+
+**Where.** anywhere. Every call prints exactly one JSON object on stdout and never asks a question
+
+**Arguments**
+
+| argument | what it is |
+| --- | --- |
+| `status` | gov's version, who you are signed in as, your organization, and each missing setup step with the command that fixes it |
+| `projects` | the open projects on your organization's boards: started or not, cloned on this machine or not, and your access |
+| `open <project-id>` | set the project up here exactly as `gov work --project <id> --no-launch` does, and answer with its folder, the agent to open and the session-start prompt |
+| `agents` | the agents your organization approves, each with the ways it can run — its CLI, its editor, its IDE extension id |
+
+**Flags**
+
+| flag | what it does |
+| --- | --- |
+| `--check-access` | projects: also ask GitHub whether you can write each board you are not assigned to — one call per board, so it is slower |
+| `--seed` | open: allow STARTING a project nobody has started yet. It is visible to your whole organization, so a plugin passes it only after you agree |
+| `--agent <id>` | open: the agent you will open. Without it, gov answers with the one you used last time on the project, else your organization's default |
+
+**Examples**
+
+```bash
+gov ide status
+gov ide projects
+gov ide open PRJ-43-billing --agent claude-code
+gov ide agents
+```
+
+**Changes.** `gov help ide-plugins` describes the JSON each call answers with. `status`, `projects` and `agents` change nothing. `open` clones the project's repos if they are not here, puts each on the project branch and writes the agent harness and the governance snapshot into the project folder; with `--seed` on a project nobody has started, it also starts it (branches in every repo, an anchor issue, and you assigned). It never starts an agent, an editor or a shell — the IDE does that
+
+**Exit codes**
+
+| code | means |
+| --- | --- |
+| `0` | done |
+| `1` | failed — nothing half-applied that gov could undo; open: the project is not started and --seed was not given (the JSON error's code is needs-seed) |
+| `2` | usage: a missing or wrong argument |
+
+**See also.** [gov work](#gov-work) · [gov agent](#gov-agent) · [gov doctor](#gov-doctor)
+
 ### gov repo
 
 install the repository controls framework-specification.md §7.3 requires — or say why the platform will not
@@ -716,7 +767,48 @@ gov licence install
 | `1` | login: no key, not a gov personal key, or no keychain (use GOV_LICENCE_KEY). status: not installed, refused or absent — the lines say why. install: no key, the service refused, or npm failed |
 | `2` | usage |
 
-**See also.** [gov evidence](#gov-evidence) · [gov check](#gov-check)
+**See also.** [gov evidence](#gov-evidence) · [gov check](#gov-check) · [gov npm](#gov-npm)
+
+### gov npm
+
+install a Svayam package your licence entitles (gov-cicd, gov-infra) with your gov personal key
+
+```text
+gov npm install <@svayam/package>[@version-range] [--global]
+```
+
+**Where.** anywhere — your own machine or an AI agent's; the key comes from `gov licence login` or GOV_LICENCE_KEY
+
+**Arguments**
+
+| argument | what it is |
+| --- | --- |
+| `install <@svayam/package>` | exchange your personal key at the licence service for a registry token that lasts about 15 minutes and reaches only the packages your licence entitles (Enterprise: @svayam/gov-cicd for deploy, @svayam/gov-infra for infra), then run `npm install` with it. The token reaches npm only through that run's environment; nothing that holds it outlives the run, so no ~/.npmrc line is left to expire. For @svayam/gov-check use `gov licence install` |
+
+**Flags**
+
+| flag | what it does |
+| --- | --- |
+| `--global` | install globally (npm install --global), e.g. to put `gov-cicd` on your PATH |
+
+**Examples**
+
+```bash
+gov npm install @svayam/gov-cicd --global
+gov npm install @svayam/gov-cicd@1.10.1
+```
+
+**Changes.** sends your personal key to gov.svayamtech.com for a short-lived registry token — the only data that leaves your machine besides npm's own requests — writes a private npm config for the one run (your own ~/.npmrc minus its npm.svayamtech.com lines, plus a line naming the token's environment variable, never the token) and removes it when npm exits. Your ~/.npmrc is not changed
+
+**Exit codes**
+
+| code | means |
+| --- | --- |
+| `0` | installed |
+| `1` | no personal key, the licence service refused, or npm failed (a 401/403 usually means the package is not among your licence's entitlements) |
+| `2` | usage: not `install`, not an @svayam package, or @svayam/gov-check (use `gov licence install`) |
+
+**See also.** [gov licence](#gov-licence)
 
 ### gov rules
 
@@ -1678,3 +1770,25 @@ When gov offers a choice in a terminal, you move with ↑/↓, select with Space
 allowed, and press Enter. Where there is no terminal — a pipe, CI (`CI` set), TERM=dumb — the same choice
 is a numbered prompt (`Choose [1/2/3]`, or `1,3` for several). GOV_PLAIN_PROMPTS=1 asks for the numbered
 prompt everywhere.
+
+### IDE plugins and what they read from gov
+
+The gov plugins for VS Code, Cursor, Windsurf, the JetBrains IDEs and Eclipse hold no rules of their own.
+They ask gov what to show and tell gov what to do, through `gov ide`, so a fix in gov reaches every IDE.
+
+Every `gov ide` call prints exactly one JSON object and never asks a question. It always carries
+"contract": 1, so a plugin can tell when gov is newer than it knows. Progress goes to stderr. A failure
+is JSON too — {"contract":1,"ok":false,"error":{"code","message","fix"}} — where `fix` is the
+terminal command that fixes it, when there is one. Exit codes are those of `gov work`: 0, 1, 2 for usage.
+
+```text
+gov ide status      { gov, user, org, ready, missing: [{ id, what, command }], checks }
+gov ide projects    { org, projects: [{ id, title, started, cloned, projectDir, access }] }
+gov ide open <id>   { project, projectDir, setUp, agent: { id, tool, source }, kickoffPrompt }
+gov ide agents      { source, default, agents: [{ id, tool, variants: [{ kind, extensionId, … }] }] }
+```
+
+Starting a project nobody has started is visible to your whole organization. So `gov ide open` refuses
+it with the error code needs-seed and a `consent` field ({ title, text, confirm }): the words `gov work`
+asks with. The plugin shows them, and it passes --seed only after you agree. A plugin never signs you in to anything: sign-ins it shows as a terminal command. And
+setting your organization up (adopting or joining) is done by running `gov` in a terminal.

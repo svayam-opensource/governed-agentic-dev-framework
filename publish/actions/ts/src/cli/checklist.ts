@@ -83,10 +83,10 @@ export function checklist(f: ChecklistFacts): readonly ChecklistItem[] {
   const items: ChecklistItem[] = [
     // If this list is being rendered, gov is running, which needs Node 24. Both are
     // therefore done by construction rather than by memory.
-    { n: "1", done: true, text: "Install Node version 24" },
-    { n: "2", done: true, text: "Install the governance client — gov" },
-    { n: "3", done: f.gitPresent, text: `Install dependency — git${f.installCmd ? `  (${f.installCmd.git})` : ""}` },
-    { n: "4", done: f.ghPresent, text: "Install dependency — gh, the GitHub CLI" },
+    { n: "1", done: true, text: "Install Node 24" },
+    { n: "2", done: true, text: "Install gov, the governance client" },
+    { n: "3", done: f.gitPresent, text: `Install git${f.installCmd ? `  (${f.installCmd.git})` : ""}` },
+    { n: "4", done: f.ghPresent, text: "Install gh, the GitHub CLI" },
   ];
   if (f.installCmd?.ghRepo) {
     items.push({ n: "4a", sub: true, done: f.ghPresent, text: `Add GitHub's package repository  (${f.installCmd.ghRepo})` });
@@ -142,7 +142,7 @@ export function renderChecklist(items: readonly ChecklistItem[], color = false):
   const width = Math.max(...items.map((i) => i.n.length));
   return items.map((i) => {
     const num = `${i.n}.`.padEnd(width + 1);
-    const box = i.done ? `[${paint("\u2713", "green", color)}]` : "[ ]";
+    const box = i.done ? `[${paint("\u2713", "mark", color)}]` : "[ ]";
     return `  ${i.sub ? "   " : ""}${num} ${box} ${i.done ? paint(i.text, "dim", color) : i.text}`;
   });
 }
@@ -154,7 +154,7 @@ export function checklistPreamble(color = false): readonly string[] {
   return [
     "",
     RULE,
-    `  ${paint("What to expect", "bold", color)}`,
+    `  ${paint("What to expect", "head", color)}`,
     RULE,
     "  · Nothing is installed or changed without being shown to you first.",
     "  · Each step reports as it completes, so you always know how far along you are.",
@@ -173,13 +173,13 @@ export function checklistPreamble(color = false): readonly string[] {
  */
 export function stepBanner(item: ChecklistItem, color = false): readonly string[] {
   phase(`step-${item.n}`, "gov-work:cli:checklist", { text: item.text });
-  return ["", "", RULE, paint(`===> ${item.n}. ${item.text}`, "bold", color), ""];
+  return ["", "", RULE, paint(`===> ${item.n}. ${item.text}`, "head", color), ""];
 }
 
 /** The line that closes it — and its `step-<n>-done` marker, for the same reason as the banner's. */
 export function stepDone(item: ChecklistItem, ok = true, color = false): string {
   phase(`step-${item.n}-done`, "gov-work:cli:checklist", { ok });
-  return `===> ${item.n}. [${ok ? paint("\u2713", "green", color) : " "}] ${item.text}`;
+  return `===> ${item.n}. [${ok ? paint("\u2713", "mark", color) : " "}] ${item.text}`;
 }
 
 /**
@@ -197,7 +197,7 @@ export function statusSoFar(items: readonly ChecklistItem[], color = false): rea
     RULE,
     `  ${paint(remaining
       ? `Where things stand \u2014 ${remaining} step(s) still to go`
-      : "Where things stand \u2014 everything on this machine is done", "bold", color)}`,
+      : "Where things stand \u2014 everything on this machine is done", "head", color)}`,
     RULE,
     ...renderChecklist(items, color),
     "",
@@ -212,7 +212,7 @@ export function finalStatus(items: readonly ChecklistItem[], color = false): rea
   return [
     "",
     RULE,
-    `  ${paint("Final status \u2014 worth a screenshot. These paths are also in your org-config.yaml.", "bold", color)}`,
+    `  ${paint("Final status \u2014 worth a screenshot. These paths are also in your org-config.yaml.", "head", color)}`,
     RULE,
     ...renderChecklist(items, color),
     "",
@@ -253,4 +253,40 @@ export function itemForFix(fixes: string, items: readonly ChecklistItem[]): Chec
     if (it) return it;
   }
   return undefined;
+}
+
+/**
+ * ONE STEP, ONE SHAPE (PRJ-121 F239, Policy Owner ruling 2026-12-11) — the same as install.sh's step_head / step_end:
+ *
+ *     Step 3 — Install git            bold orange
+ *       → sudo dnf install -y git     sub-steps, the terminal's own colour
+ *       ✓ git installed               orange ✓ (or "(already present)")
+ *     ============================    the rule before the next step
+ *
+ * Each heading and ending is also a phase marker in the run log (spec 04 §5), as stepBanner's were.
+ */
+export const STEP_RULE = "=".repeat(60);
+
+/** Steps 3–6 as `gov doctor --fix` numbers them — the words install.sh lists before step 1. */
+export const MACHINE_STEPS: ReadonlyArray<{ readonly n: string; readonly text: string; readonly present: string }> = [
+  { n: "3", text: "Install git", present: "git" },
+  { n: "4", text: "Install gh, the GitHub CLI", present: "gh" },
+  { n: "5", text: "Authorize gov for GitHub", present: "signed in to GitHub" },
+  { n: "6", text: "Configure git", present: "git knows your name and email" },
+];
+
+/** Which of steps 3–6 a `doctor --fix` step belongs to. */
+const STEP_OF_FIX: Readonly<Record<string, string>> = {
+  "git": "3", "gh repo": "4", "gh": "4", "gh auth": "5", "gh scopes": "5", "git identity": "6",
+};
+export function machineStepOf(fixes: string): string | undefined { return STEP_OF_FIX[fixes]; }
+
+export function stepHeading(n: string, text: string, color = false): readonly string[] {
+  phase(`step-${n}`, "gov-work:cli:checklist", { text });
+  return ["", paint(`Step ${n} — ${text}`, "head", color)];
+}
+
+export function stepEnding(n: string, ok = true): string {
+  phase(`step-${n}-done`, "gov-work:cli:checklist", { ok });
+  return STEP_RULE;
 }

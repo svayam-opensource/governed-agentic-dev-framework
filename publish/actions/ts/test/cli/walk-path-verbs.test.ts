@@ -50,18 +50,20 @@ const MODES: readonly ContextMode[] = ["none", "governed", "project"];
 /** Where the walker meets each command, and the check that they do. Keyed by `<who> <command>`. */
 const REACH: Record<string, () => void> = {
   "install gov --version": () => {
-    expect(installRunLines().some((l) => /\bgov --version\b/.test(l)), "install.sh runs `gov --version`").to.equal(true);
+    // Since F230 it asks the gov npm installed (`"$gov_bin" --version`), never an old wrapper first on PATH.
+    expect(installRunLines().some((l) => /\bgov(_bin")? --version\b/.test(l)), "install.sh runs `gov --version`").to.equal(true);
   },
   "install gov doctor --fix": () => {
     expect(installRunLines().some((l) => /^\s*gov doctor --fix < \/dev\/tty/.test(l)), "install.sh runs `gov doctor --fix` on the terminal").to.equal(true);
     // With no terminal it cannot run it, so it NAMES it at the point of need.
-    expect(installSh()).to.match(/say "\s+\$\{B\}gov doctor --fix\$\{RST\}"/);
+    // Named in the act-now style since F233: `act "… run: $(cmd "gov doctor --fix")"`.
+    expect(installSh()).to.match(/act ".*\$\(cmd "gov doctor --fix"\)"/);
   },
   "install gov": () => {
     // The hand-over to the first-run flow is BARE gov: the role question on a new machine, the menu on a set-up one —
     // the same thing install.sh's last word tells them to type.
     expect(installRunLines().some((l) => /^\s*gov < \/dev\/tty/.test(l)), "install.sh hands over with bare `gov`").to.equal(true);
-    expect(installSh()).to.match(/Run \$\{B\}gov\$\{RST\} on its own to open the menu/);
+    expect(installSh()).to.match(/act "Run \$\(cmd gov\) on its own to open the menu/);
   },
   "gov gov setup <org>/<repo>": () => {
     // The adopt interview's last act is `gov setup <org>/<repo>`, run by gov itself (createWorkspace).
@@ -87,7 +89,7 @@ const REACH: Record<string, () => void> = {
   },
   "walker gov": () => {
     // Bare gov on a set-up machine is the menu, and its first action is Work — in every context.
-    for (const mode of MODES) expect(formatMainMenu({ mode }).join("\n"), mode).to.match(/\(1\) Work/);
+    for (const mode of MODES) expect(formatMainMenu({ mode }).join("\n"), mode).to.match(/ 1\) Work/);
   },
   "walker gov work": () => {
     // `gov work` is the menu's Work action, and the adoption's last screen and the declined offer both say so.
