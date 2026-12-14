@@ -73,7 +73,9 @@ export function selfUpdatePlan(o: {
   if (o.target.version === o.current) return { kind: "up-to-date", version: o.current };
   if (o.kind === "msi") return { kind: "msi", from: o.current, to: o.target.version };
   const scope = PACKAGE_NAME.startsWith("@") ? PACKAGE_NAME.split("/")[0] : null;
-  const registry = o.registry ? ["--registry", o.registry, ...(scope ? [`--${scope}:registry=${o.registry}`] : [])] : [];
+  // PRJ-121 F251: the registry for gov's own scope only — dependencies come from the person's usual registry (ours
+  // refuses anonymous reads of anything but @svayam-opensource/*).
+  const registry = o.registry ? (scope ? [`--${scope}:registry=${o.registry}`] : ["--registry", o.registry]) : [];
   return {
     kind: "install", from: o.current, to: o.target.version, via: o.target.via, npm: o.npm,
     args: ["install", "-g", ...registry, `${PACKAGE_NAME}@${o.target.version}`],
