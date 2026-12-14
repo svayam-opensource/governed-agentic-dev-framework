@@ -56,7 +56,7 @@ describe("gov self-update — the plan", () => {
       kind: "install", args: ["install", "-g", "@svayam-opensource/gov@2.0.0-next.3"],
     });
     const p = selfUpdatePlan({ target: ok("2.0.0-next.3"), current: "2.0.0-next.2", kind: "npm", npm: "/n/npm", registry: "https://npm.example" });
-    expect((p as { args: string[] }).args).to.deep.equal(["install", "-g", "--registry", "https://npm.example", "--@svayam-opensource:registry=https://npm.example", "@svayam-opensource/gov@2.0.0-next.3"]);
+    expect((p as { args: string[] }).args).to.deep.equal(["install", "-g", "--@svayam-opensource:registry=https://npm.example", "@svayam-opensource/gov@2.0.0-next.3"]);
   });
 
   it("same version → up to date; the MSI → winget, never npm; an unresolved target → the error", () => {
@@ -96,7 +96,7 @@ describe("gov self-update — through the CLI, installing nothing", function () 
   it("GOV_REGISTRY in the environment: the same command, with the registry for the scoped package", () => {
     const r = gov({ GOV_REGISTRY: "https://npm.example" }, "self-update", "9.9.9", "--dry-run");
     expect(r.status, r.stderr + r.stdout).to.equal(0);
-    expect(r.stdout).to.include("install -g --registry https://npm.example --@svayam-opensource:registry=https://npm.example @svayam-opensource/gov@9.9.9");
+    expect(r.stdout).to.include("install -g --@svayam-opensource:registry=https://npm.example @svayam-opensource/gov@9.9.9");
   });
 
   it("no terminal and no --yes: refuses to install, exit 1", () => {

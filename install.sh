@@ -566,7 +566,9 @@ install_gov() {
   # two arguments — which bash does and zsh does not, and this script has been read under both.
   local npm_args=(install -g --silent)
   if [ -n "$GOV_REGISTRY" ]; then
-    npm_args+=(--registry "$GOV_REGISTRY")
+    # PRJ-121 F251 (2026-12-14): the registry is named for gov's OWN SCOPE ONLY. Its npmjs dependencies come from the
+    # adopter's usual registry, because ours refuses anonymous reads of everything except @svayam-opensource/*.
+    # A global --registry would send every dependency through it, unsigned, and the install would fail.
     # --registry ALONE IS SILENTLY IGNORED FOR A SCOPED PACKAGE whenever `@<scope>:registry` is set in
     # any npmrc — the scope mapping outranks it. Measured 2026-09-21: with
     # `@svayam-opensource:registry=https://registry.npmjs.org` in the user npmrc and `--registry` aimed
@@ -577,6 +579,7 @@ install_gov() {
     # The scoped flag is what wins; `--registry` stays for an unscoped GOV_PKG.
     case "$GOV_PKG" in
       @*/*) npm_args+=("--${GOV_PKG%%/*}:registry=$GOV_REGISTRY") ;;
+      *)    npm_args+=(--registry "$GOV_REGISTRY") ;;
     esac
     say "    (from $GOV_REGISTRY)"
   fi
