@@ -155,12 +155,16 @@ jobs:
   # them reached a walk.
   #
   # Its own job, not a step of another: it downloads Node once per scenario and takes minutes
-  # rather than seconds. Slow and honest beats fast and irrelevant — but it does not belong in
-  # front of a one-line change either, so it runs on the long-lived branches and on demand.
+  # rather than seconds. Slow and honest beats fast and irrelevant.
+  #
+  # IT RUNS ON EVERY PR TO dev AND main (PRJ-121 F242a, Policy Owner ruling A 2026-12-12). It used to skip PRs
+  # unless labelled `os-tier`, so a change to what the installer prints (F239) merged green, failed only in the
+  # dev push run afterwards, and first blocked anything at the release PR. A job takes ~3 min (ubuntu ~9),
+  # all four in parallel. The `os-tier` label still opts in a PR to any other base.
   os-tier:
     name: bare machine (${{ matrix.label }})
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'os-tier')
+    if: github.event_name != 'pull_request' || github.base_ref == 'dev' || github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'os-tier')
     timeout-minutes: 30
     strategy:
       fail-fast: false

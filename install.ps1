@@ -140,11 +140,13 @@ function Install-Gov {
   }
   $npmArgs = @('install', '-g', '--silent')
   if ($GovRegistry) {
-    $npmArgs += @('--registry', $GovRegistry)
+    # PRJ-121 F251 (2026-12-14): the registry for gov's OWN SCOPE ONLY (same as install.sh). Ours refuses anonymous
+    # reads of everything but @svayam-opensource/*, so a global --registry would fail every npmjs dependency.
     # --registry ALONE LOSES to a `@<scope>:registry` mapping in any npmrc, for a scoped package -- and a
     # developer's npmrc carries exactly that mapping. The scoped flag is what wins (same fix as install.sh).
     # `$($Matches[1])`, never `$scope:` -- PowerShell would read that as a scope-qualified variable.
     if ($GovPkg -match '^(@[^/]+)/') { $npmArgs += "--$($Matches[1]):registry=$GovRegistry" }
+    else { $npmArgs += @('--registry', $GovRegistry) }
     Say "    (from $GovRegistry)"
   }
   $npmArgs += $GovPkg

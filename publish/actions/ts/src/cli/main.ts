@@ -3690,7 +3690,7 @@ function selfUpdateCommand(positionals: readonly string[], flags: Readonly<Recor
   const version = positionals[0] ?? null;
   let distTags: Record<string, string> | null = null;
   if (version === null) {
-    const r = runResult(npm, ["view", PACKAGE_NAME, "dist-tags", "--json", ...(registry ? ["--registry", registry] : [])], { pgm: "gov-work:cli:self-update", fn: "distTags" });
+    const r = runResult(npm, ["view", PACKAGE_NAME, "dist-tags", "--json", ...(registry ? [PACKAGE_NAME.startsWith("@") ? `--${PACKAGE_NAME.split("/")[0]}:registry=${registry}` : `--registry=${registry}`] : [])], { pgm: "gov-work:cli:self-update", fn: "distTags" });
     try { distTags = r.status === 0 ? (JSON.parse(r.stdout) as Record<string, string>) : null; } catch { distTags = null; }
   }
   const packageRoot = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));

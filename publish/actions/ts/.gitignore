@@ -1,1 +1,3 @@
 lib.bak/
+# packed artefacts — always made fresh, never committed (PRJ-121 F242)
+*.tgz

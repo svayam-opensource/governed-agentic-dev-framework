@@ -138,6 +138,12 @@ test("install.sh routes the registry per-call and never writes it to the adopter
   const sh = readFileSync(join(SITE, "..", "install.sh"), "utf8");
   assert.match(sh, /^GOV_REGISTRY="\$\{GOV_REGISTRY:-\}"$/m, "build.mjs pins this exact line — its shape is load-bearing");
   assert.match(sh, /npm_args\+=\(--registry "\$GOV_REGISTRY"\)/, "an array, not an unquoted ${VAR:+…}: zsh does not word-split");
+  // F251: only an UNSCOPED GOV_PKG gets the global flag; a scoped one names the registry for its scope alone, so its
+  // npmjs dependencies never pass through our registry (which refuses anonymous reads outside @svayam-opensource/*).
+  assert.match(sh, /\*\)\s+npm_args\+=\(--registry "\$GOV_REGISTRY"\) ;;/, "the global flag only in the unscoped case arm");
+  const ps1 = readFileSync(join(SITE, "..", "install.ps1"), "utf8");
+  assert.doesNotMatch(ps1, /^\s*\$npmArgs \+= @\('--registry', \$GovRegistry\)\s*$/m, "install.ps1: no unconditional global --registry");
+  assert.match(ps1, /else \{ \$npmArgs \+= @\('--registry', \$GovRegistry\) \}/, "install.ps1: global flag only for an unscoped package");
   assert.doesNotMatch(sh, /npm config set registry/, "the adopter's own npm config must survive an install");
 });
 
