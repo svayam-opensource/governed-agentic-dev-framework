@@ -21,7 +21,7 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 
 **[Your commands](#your-commands)**
 
-- [gov work](#gov-work) — start or continue a project, and open your agent in it
+- [gov work](#gov-work) — start or continue a project, and open your agent in it — or start straight from issues
 - [gov org](#gov-org) — the governance workspaces on this machine, and which one is active
 - [gov doctor](#gov-doctor) — check this machine: git, gh, the workspace, the active org, versions, and the set-up trail
 - [gov setup](#gov-setup) — set this machine up for an organization — the first `gov` run does this for you
@@ -88,10 +88,10 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 
 ### gov work
 
-start or continue a project, and open your agent in it
+start or continue a project, and open your agent in it — or start straight from issues
 
 ```text
-gov work [<project-id>] [--project <pattern>] [--agent <id>] [--seed] [--print-prompt] [--no-launch]
+gov work [<project-id> | <issue-ref>[,<issue-ref>…]] [--project <pattern>] [--agent <id>] [--seed] [--name <name>] [--yes] [--print-prompt] [--no-launch]
 ```
 
 **Where.** anywhere. Inside a project, it continues THAT project
@@ -101,6 +101,7 @@ gov work [<project-id>] [--project <pattern>] [--agent <id>] [--seed] [--print-p
 | argument | what it is |
 | --- | --- |
 | `<project-id>` | a project to open, e.g. PRJ-43-billing. Without one, gov asks |
+| `<issue-ref>` | start from issues: a URL, owner/repo#n or repo#n, comma-separated. If one open project holds them all, gov starts a task there; otherwise it creates a project for them, after you confirm — moving any of them off the project boards they were on |
 
 **Flags**
 
@@ -109,6 +110,8 @@ gov work [<project-id>] [--project <pattern>] [--agent <id>] [--seed] [--print-p
 | `--project <pattern>` | match a project by a regular expression instead of picking from a list |
 | `--agent <id>` | the agent to launch, without asking (`gov agent list` shows what your org approves). Without it, gov lists every approved agent — installed or not — when your org approves more than one, and Enter takes the one you used last time on the project, else the org default |
 | `--seed` | allow STARTING a project nobody has started yet — org-visible, so never implied |
+| `--name <name>` | with issues: the new project's name (default: from the first issue, e.g. api-12-fix-login) |
+| `--yes` | with issues: create the project without asking — for scripts; without a terminal a new project needs it |
 | `--print-prompt` | print the session-start prompt and stop: changes nothing, launches nothing |
 | `--no-launch` | set the project up on this machine (start or join it, as without the flag) and stop at "ready": no agent, editor or shell is started. For scripts and CI |
 
@@ -118,6 +121,8 @@ gov work [<project-id>] [--project <pattern>] [--agent <id>] [--seed] [--print-p
 gov work
 gov work --project=billing
 gov work --project=PRJ-43-billing --agent=claude --print-prompt
+gov work api#12,api#13
+gov work https://github.com/acme/api/issues/12 --name login-fixes --yes
 ```
 
 **Changes.** clones the project's repos if they are not here, puts each on the project branch, writes the agent harness and the governance snapshot into the project folder, and launches your agent. When your organization approves more than one agent it first lists them all — choosing one that is not installed offers to install it — and Enter takes the agent you used last time on this project, else the organization's default (always the org default for a project you are starting from scratch, or when last time's agent is no longer approved or installed). With exactly one approved and installed, gov opens it and says so in one line. gov remembers your choice per project, on this machine only. `gov preferences set work.agent.ask never` opens the default without asking; with no terminal gov never asks, and says which agent it used. An agent stopped by its account (a trial ended, a quota used up, a rejected key) is named as such, and the list comes back without it
@@ -127,10 +132,10 @@ gov work --project=PRJ-43-billing --agent=claude --print-prompt
 | code | means |
 | --- | --- |
 | `0` | done |
-| `1` | failed — nothing half-applied that gov could undo; you have no write access to the project's board |
+| `1` | failed — nothing half-applied that gov could undo; you have no write access to the project's board (with issues: to a board they are on — its owners are named) |
 | `2` | usage: a missing or wrong argument |
 
-**See also.** [gov seed](#gov-seed) · [gov join](#gov-join) · [gov agent](#gov-agent) · [gov preferences](#gov-preferences)
+**See also.** [gov seed](#gov-seed) · [gov join](#gov-join) · [gov task](#gov-task) · [gov project](#gov-project) · [gov agent](#gov-agent) · [gov preferences](#gov-preferences)
 
 ### gov org
 

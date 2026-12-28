@@ -13,6 +13,10 @@ import { signalCommand } from "./signal-verb.js";
 import { repoNameFromUrl } from "../lifecycle/repo.js";
 import { placeDir } from "./place-dir.js";
 import { projectCommand } from "./project-verb.js";
+import { startFromIssues } from "./work-from-issues.js";
+import { looksLikeIssueRefs } from "../project/start-from-issues.js";
+import { createGovProject } from "../project/create.js";
+import { boardListsAnchor } from "../project/board-wait.js";
 import * as path from "node:path";
 import * as os from "node:os";
 import * as fsSync from "node:fs";
@@ -2683,9 +2687,22 @@ export async function runWork(argv: readonly string[]): Promise<number> {
   // Prompts and progress go to STDERR; stdout is reserved for `--print-prompt`'s single line.
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
+  const flowDeps = { ...deps, prompt, print: (l: string) => process.stderr.write(`${l}\n`), color: stderrColor(), ask: askFns(rl, prompt) };
+
+  // `gov work <issue-ref>[,…]` — start from issues (gadf#479). Told from a project id by the work tracker itself
+  // (`parseItemRef`), so a tracker other than GitHub brings its own reference forms.
+  const home = resolveHomeConfig({});
+  if (typeof home !== "number" && positional && !flagOf("project")) {
+    const tracker = pickAdapter(builtInProviders, "workTracker", home.config.adapters.workTracker);
+    if (tracker.parseItemRef && looksLikeIssueRefs(positional, tracker.parseItemRef.bind(tracker), home.config.githubOrg)) {
+      try { return await runStartFromIssues(tracker, home.config, flowDeps, positional, argv, flagOf, agent, interactive); }
+      finally { rl.close(); }
+    }
+  }
+
   try {
     return await runWorkFlow(
-      { ...deps, prompt, print: (l) => process.stderr.write(`${l}\n`), color: stderrColor(), ask: askFns(rl, prompt) },
+      flowDeps,
     {
       ...(pattern ? { projectPattern: pattern } : {}),
       ...(agent ? { agent: agent as AgentKind } : {}),
@@ -2703,6 +2720,71 @@ export async function runWork(argv: readonly string[]): Promise<number> {
       },
     );
   } finally { rl.close(); }
+}
+
+/**
+ * `gov work <issue-ref>[,…]` wired to the real ports (gadf#479). The executor is `work-from-issues.ts`; everything
+ * here is a function it calls: the org's tracker and vcs from the adapter registry, `gov project`'s creation, the
+ * work flow itself (seed / join / launch) and `gov task` run inside the project folder.
+ */
+async function runStartFromIssues(
+  tracker: ReturnType<typeof pickAdapter<"workTracker">>,
+  config: ReturnType<typeof parseOrgConfig>,
+  flowDeps: Parameters<typeof runWorkFlow>[0],
+  refs: string,
+  argv: readonly string[],
+  flagOf: (name: string) => string | undefined,
+  agent: string | undefined,
+  interactive: boolean,
+): Promise<number> {
+  const env = {
+    tracker,
+    vcs: pickAdapter(builtInProviders, "vcs", config.adapters.vcs),
+    owner: config.githubOrg,
+    govRepo: { owner: config.githubOrg, name: config.workspaceRepo },
+    defaultCodeBranch: config.defaultCodeBranch,
+  };
+  const ownerField = flowDeps.config.ownerField ?? "organization";
+  const name = flagOf("name");
+  return startFromIssues({
+    tracker,
+    org: config.githubOrg,
+    governedOwners: (b) => {
+      const a = flowDeps.anchor.find({ owner: b.owner, ownerField, number: b.number }, config.workspaceRepo);
+      return a ? [...a.assignees] : null;
+    },
+    canWriteBoard: flowDeps.canWriteBoard,
+    createProject: (req) => createGovProject(env, req),
+    boardReady: (made) => boardListsAnchor(env, made.created),
+    openProject: async ({ boardNumber, seed, launch }) => {
+      let projectDir: string | undefined;
+      const code = await runWorkFlow(flowDeps, {
+        projectPattern: `^PRJ-${boardNumber}-`,
+        ...(agent ? { agent: agent as AgentKind } : {}),
+        ...pickerSettingsFromPreferences(loadPreferences().prefs),
+        ...agentAskFromPreferences(loadPreferences().prefs),
+        seedOk: seed,
+        noLaunch: !launch,
+        interactive,
+        onOutcome: (o) => { if (o.kind === "ready") projectDir = o.projectDir; },
+      });
+      return { code, ...(projectDir ? { projectDir } : {}) };
+    },
+    // `gov task` resolves its project from the folder it runs in — the project's workspace clone.
+    runTask: async (projectDir, urls) => {
+      const was = process.cwd();
+      try { process.chdir(path.join(projectDir, config.workspaceRepo)); return await main(["task", urls.join(",")]); }
+      finally { process.chdir(was); }
+    },
+    print: flowDeps.print,
+    prompt: flowDeps.prompt,
+  }, {
+    refs,
+    ...(name ? { name } : {}),
+    yes: argv.includes("--yes"),
+    noLaunch: argv.includes("--no-launch"),
+    interactive,
+  });
 }
 
 /** The usage line for a preferences subcommand, with the settings listed under it. */

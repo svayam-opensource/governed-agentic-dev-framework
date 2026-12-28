@@ -47,6 +47,12 @@ export interface ProjectRequest {
    * recognises the practice board by this label on its anchor). Absent: `anchor` alone, as every project has.
    */
   readonly anchorLabels?: readonly string[];
+  /**
+   * Items that already exist and join the new board after its anchor — the issues `gov work <issue-ref>` starts from
+   * (gadf#479). `repo` is the repository the item lives in, when it lives in one: a repository that one of these
+   * covers needs no "work in <repo>" item of its own, because the issue already says the repository takes part.
+   */
+  readonly existingItems?: readonly { readonly ref: ItemRef; readonly repo: RepoRef | null }[];
 }
 
 export type PreSeedRule = "name" | "linked-item" | "repositories" | "description" | "scope";
@@ -207,8 +213,21 @@ export async function createGovProject(env: ProjectEnv, req: ProjectRequest): Pr
   created = { ...created, anchorOnBoard: true };
 
   const items: { repo: string; url: string; onBoard: boolean }[] = [];
-  for (const [i, repo] of pre.codeRepos.entries()) {
-    const rest = pre.codeRepos.slice(i + 1).map((r) => `the item that puts ${slug(r)} on the board`);
+  const existing = req.existingItems ?? [];
+  for (const [i, ex] of existing.entries()) {
+    const where = ex.repo ? slug(ex.repo) : "(no repository)";
+    const add = await env.tracker.addToProject(ref, ex.ref);
+    items.push({ repo: where, url: ex.ref.url, onBoard: add.ok });
+    created = { ...created, repoItems: [...items] };
+    if (!add.ok) {
+      return stop(`putting ${ex.ref.url} on the board`, add.reason,
+        [...existing.slice(i).map((e) => `${e.ref.url} on the board`), ...pre.codeRepos.map((r) => `the item that puts ${slug(r)} on the board`)]);
+    }
+  }
+  const covered = new Set(existing.flatMap((e) => (e.repo ? [slug(e.repo).toLowerCase()] : [])));
+  const placeholders = pre.codeRepos.filter((r) => !covered.has(slug(r).toLowerCase()));
+  for (const [i, repo] of placeholders.entries()) {
+    const rest = placeholders.slice(i + 1).map((r) => `the item that puts ${slug(r)} on the board`);
     const it = await env.tracker.create(repo, {
       title: `${name}: work in ${repo.name}`,
       body: `This repository takes part in the project on board #${ref.number} — *${name}*. `
@@ -231,7 +250,7 @@ export async function createGovProject(env: ProjectEnv, req: ProjectRequest): Pr
       `Created project "${name}"`,
       `  Board:   ${boardUrl} (#${ref.number})`,
       `  Anchor:  ${anchor.value.url} — labelled ${labels.join(", ")}, assigned to ${invoker}, on the board`,
-      ...items.map((r) => `  Repo:    ${r.repo} takes part — ${r.url}`),
+      ...items.map((r) => existing.some((e) => e.ref.url === r.url) ? `  Issue:   ${r.url} — on the board (${r.repo})` : `  Repo:    ${r.repo} takes part — ${r.url}`),
       ...advisories,
       `  Next:    gov seed ${boardUrl}`,
     ],

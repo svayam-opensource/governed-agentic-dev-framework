@@ -59,21 +59,26 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   // ── you ────────────────────────────────────────────────────────────────────────────────────────────────
   {
     name: "work", audience: "you",
-    summary: "start or continue a project, and open your agent in it",
-    usage: "[<project-id>] [--project <pattern>] [--agent <id>] [--seed] [--print-prompt] [--no-launch]",
+    summary: "start or continue a project, and open your agent in it — or start straight from issues",
+    usage: "[<project-id> | <issue-ref>[,<issue-ref>…]] [--project <pattern>] [--agent <id>] [--seed] [--name <name>] [--yes] [--print-prompt] [--no-launch]",
     where: "anywhere. Inside a project, it continues THAT project",
-    args: [{ name: "<project-id>", what: "a project to open, e.g. PRJ-43-billing. Without one, gov asks" }],
+    args: [
+      { name: "<project-id>", what: "a project to open, e.g. PRJ-43-billing. Without one, gov asks" },
+      { name: "<issue-ref>", what: "start from issues: a URL, owner/repo#n or repo#n, comma-separated. If one open project holds them all, gov starts a task there; otherwise it creates a project for them, after you confirm — moving any of them off the project boards they were on" },
+    ],
     flags: [
       { name: "--project <pattern>", what: "match a project by a regular expression instead of picking from a list" },
       { name: "--agent <id>", what: "the agent to launch, without asking (`gov agent list` shows what your org approves). Without it, gov lists every approved agent — installed or not — when your org approves more than one, and Enter takes the one you used last time on the project, else the org default" },
       { name: "--seed", what: "allow STARTING a project nobody has started yet — org-visible, so never implied" },
+      { name: "--name <name>", what: "with issues: the new project's name (default: from the first issue, e.g. api-12-fix-login)" },
+      { name: "--yes", what: "with issues: create the project without asking — for scripts; without a terminal a new project needs it" },
       { name: "--print-prompt", what: "print the session-start prompt and stop: changes nothing, launches nothing" },
       { name: "--no-launch", what: "set the project up on this machine (start or join it, as without the flag) and stop at \"ready\": no agent, editor or shell is started. For scripts and CI" },
     ],
-    examples: ["gov work", "gov work --project=billing", "gov work --project=PRJ-43-billing --agent=claude --print-prompt"],
+    examples: ["gov work", "gov work --project=billing", "gov work --project=PRJ-43-billing --agent=claude --print-prompt", "gov work api#12,api#13", "gov work https://github.com/acme/api/issues/12 --name login-fixes --yes"],
     changes: "clones the project's repos if they are not here, puts each on the project branch, writes the agent harness and the governance snapshot into the project folder, and launches your agent. When your organization approves more than one agent it first lists them all — choosing one that is not installed offers to install it — and Enter takes the agent you used last time on this project, else the organization's default (always the org default for a project you are starting from scratch, or when last time's agent is no longer approved or installed). With exactly one approved and installed, gov opens it and says so in one line. gov remembers your choice per project, on this machine only. `gov preferences set work.agent.ask never` opens the default without asking; with no terminal gov never asks, and says which agent it used. An agent stopped by its account (a trial ended, a quota used up, a rejected key) is named as such, and the list comes back without it",
-    exit: [...EXIT_USUAL, { code: 1, means: "you have no write access to the project's board" }],
-    seeAlso: ["seed", "join", "agent", "preferences"],
+    exit: [...EXIT_USUAL, { code: 1, means: "you have no write access to the project's board (with issues: to a board they are on — its owners are named)" }],
+    seeAlso: ["seed", "join", "task", "project", "agent", "preferences"],
   },
   {
     name: "org", audience: "you",
