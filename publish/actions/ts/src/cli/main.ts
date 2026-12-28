@@ -13,7 +13,7 @@ import { signalCommand } from "./signal-verb.js";
 import { repoNameFromUrl } from "../lifecycle/repo.js";
 import { placeDir } from "./place-dir.js";
 import { projectCommand } from "./project-verb.js";
-import { startFromIssues } from "./work-from-issues.js";
+import { startFromIssues, workPositional } from "./work-from-issues.js";
 import { looksLikeIssueRefs } from "../project/start-from-issues.js";
 import { createGovProject } from "../project/create.js";
 import { boardListsAnchor } from "../project/board-wait.js";
@@ -2678,8 +2678,9 @@ export async function runWork(argv: readonly string[]): Promise<number> {
     return 1;
   }
   // A positional project id still works (`gov work PRJ-43-…`), because it did before and breaking it would
-  // buy nothing; `--project` is the pattern form.
-  const positional = argv.slice(1).find((a) => !a.startsWith("--"));
+  // buy nothing; `--project` is the pattern form. The value of a flag that takes one is never the positional
+  // (`--issues 'label:bug'` once read its query as a project pattern).
+  const positional = workPositional(argv.slice(1));
   const pattern = flagOf("project") ?? positional;
   const agent = flagOf("agent");
   const current = projectFromPath(deps.config.agentWorkRoot, process.cwd(), path.sep);
@@ -2691,11 +2692,19 @@ export async function runWork(argv: readonly string[]): Promise<number> {
 
   // `gov work <issue-ref>[,…]` — start from issues (gadf#479). Told from a project id by the work tracker itself
   // (`parseItemRef`), so a tracker other than GitHub brings its own reference forms.
+  // `--issues '<query>'`, `--parent <ref>` and `--pick` name the issues another way (slice 3).
+  const query = flagOf("issues"), parent = flagOf("parent"), pick = argv.includes("--pick");
+  const byFlag = query !== undefined || parent !== undefined || pick || argv.includes("--issues") || argv.includes("--parent");
   const home = resolveHomeConfig({});
-  if (typeof home !== "number" && positional && !flagOf("project")) {
+  if (typeof home !== "number" && !flagOf("project") && (byFlag || positional)) {
     const tracker = pickAdapter(builtInProviders, "workTracker", home.config.adapters.workTracker);
-    if (tracker.parseItemRef && looksLikeIssueRefs(positional, tracker.parseItemRef.bind(tracker), home.config.githubOrg)) {
-      try { return await runStartFromIssues(tracker, home.config, flowDeps, positional, argv, flagOf, agent, interactive); }
+    const refs = !byFlag && positional && tracker.parseItemRef && looksLikeIssueRefs(positional, tracker.parseItemRef.bind(tracker), home.config.githubOrg) ? positional : undefined;
+    if (byFlag || refs !== undefined) {
+      // A flag given with no value (`--issues` at the end) is passed on as empty, so the executor names what is missing.
+      const naming = { ...(refs !== undefined ? { refs } : {}), ...(byFlag && positional ? { refs: positional } : {}),
+        ...(argv.includes("--issues") || query !== undefined ? { query: query ?? "" } : {}),
+        ...(argv.includes("--parent") || parent !== undefined ? { parent: parent ?? "" } : {}), ...(pick ? { pick } : {}) };
+      try { return await runStartFromIssues(tracker, home.config, flowDeps, naming, argv, flagOf, agent, interactive); }
       finally { rl.close(); }
     }
   }
@@ -2731,7 +2740,7 @@ async function runStartFromIssues(
   tracker: ReturnType<typeof pickAdapter<"workTracker">>,
   config: ReturnType<typeof parseOrgConfig>,
   flowDeps: Parameters<typeof runWorkFlow>[0],
-  refs: string,
+  naming: Pick<Parameters<typeof startFromIssues>[1], "refs" | "query" | "parent" | "pick">,
   argv: readonly string[],
   flagOf: (name: string) => string | undefined,
   agent: string | undefined,
@@ -2779,7 +2788,7 @@ async function runStartFromIssues(
     print: flowDeps.print,
     prompt: flowDeps.prompt,
   }, {
-    refs,
+    ...naming,
     ...(name ? { name } : {}),
     yes: argv.includes("--yes"),
     noLaunch: argv.includes("--no-launch"),

@@ -11,13 +11,25 @@
  *     create ─► confirm (or --yes) ─► gov project (anchor + the issues on the board) ─► moves off old boards
  *               ─► board lists its anchor ─► open (seed, no launch) ─► gov task <issues> ─► open (launch)
  *
+ * The issues come one of four ways (slice 3), each turned into one list before anything else happens:
+ *
+ *   refs    api#12,api#13          as typed
+ *   query   --issues '<query>'     the tracker's own query language (`findItems`) ─┐ shown, and confirmed before
+ *   parent  --parent <ref>         its open children (`childrenOf`)               ─┘ a route (a create confirms anyway)
+ *   pick    --pick                 a numbered list of the invoker's open issues (`assignedToMe`); the pick confirms
+ *
+ * More than {@link MAX_GROUP} → stop and ask to narrow it. Nothing here parses a query: the tracker does (D1·8).
+ *
  * Pure over injected deps — the tracker port, and the CLI's own work flow / task as functions — so it is tested
  * with the memory ports. Decisions: PRJ-143 knowledge/decisions.md D1.
  */
-import type { ItemRef, ProjectRef, WorkTrackerPort } from "../ports/work-tracker.js";
+import type { FoundItem, FoundItems, ItemRef, ParsedItemRef, ProjectRef, WorkTrackerPort } from "../ports/work-tracker.js";
 import type { RepoRef } from "../ports/vcs.js";
 import type { ProjectOutcome, ProjectRequest } from "../project/create.js";
-import { describePlan, parseIssueList, planStart, type IssueFacts, type StartPlan } from "../project/start-from-issues.js";
+import {
+  MAX_GROUP, deriveProjectName, describePlan, parseIssueList, parsePickSelection, planStart,
+  type IssueFacts, type StartPlan,
+} from "../project/start-from-issues.js";
 
 export interface StartFromIssuesDeps {
   readonly tracker: WorkTrackerPort;
@@ -42,9 +54,16 @@ export interface StartFromIssuesDeps {
   readonly prompt: (question: string) => Promise<string>;
 }
 
+/** Exactly one of `refs`, `query`, `parent`, `pick` names the issues. */
 export interface StartFromIssuesOpts {
   /** The comma-separated references as typed. */
-  readonly refs: string;
+  readonly refs?: string;
+  /** `--issues '<query>'` — in the tracker's own query language. */
+  readonly query?: string;
+  /** `--parent <ref>` — the open children of this item. */
+  readonly parent?: string;
+  /** `--pick` — choose from the invoker's open issues. */
+  readonly pick?: boolean;
   /** `--name` — the new project's name. */
   readonly name?: string;
   /** `--yes` — the confirmation, for a script. */
@@ -56,6 +75,17 @@ export interface StartFromIssuesOpts {
 }
 
 const board = (b: ProjectRef): string => `${b.owner}#${b.number}`;
+
+/** `gov work` flags that take a value — so the value is never read as the positional project or issue. */
+export const WORK_VALUE_FLAGS: ReadonlySet<string> = new Set(["--project", "--agent", "--name", "--issues", "--parent"]);
+
+/**
+ * The positional argument of `gov work` (after the verb): the first word that is not a flag and not the value of
+ * one. `gov work --issues 'label:bug'` once read its query as a project pattern; `--name x api#1` read `x`.
+ */
+export function workPositional(args: readonly string[]): string | undefined {
+  return args.find((a, i) => !a.startsWith("--") && !(i > 0 && WORK_VALUE_FLAGS.has(args[i - 1]!)));
+}
 
 /** Read every fact the plan needs. Null (with lines printed) when the tracker could not answer. */
 export async function gatherFacts(d: StartFromIssuesDeps, refs: readonly { ref: ItemRef; short: string }[]): Promise<IssueFacts[] | null> {
@@ -85,19 +115,117 @@ export async function gatherFacts(d: StartFromIssuesDeps, refs: readonly { ref: 
   return facts;
 }
 
-/** Run `gov work <issue-ref>[,…]`. Returns the exit code. */
-export async function startFromIssues(d: StartFromIssuesDeps, o: StartFromIssuesOpts): Promise<number> {
-  if (!d.tracker.parseItemRef) {
-    d.print("This work tracker does not read issue references, so gov cannot start work from issues here.");
-    return 1;
+/** What naming the issues produced: the references, and for a group, a default name and whether a route must be confirmed. */
+interface Named { readonly refs: readonly ParsedItemRef[]; readonly name?: string; readonly confirmRoute: boolean }
+
+const unsupported = (d: StartFromIssuesDeps, what: string): number => {
+  d.print(`This work tracker cannot ${what}, so gov cannot start work that way here. Name the issues instead: gov work <issue-ref>[,…]`);
+  return 1;
+};
+
+/** A found group's checks, shared by query, parent and pick: none, or too many, stop. */
+function checkGroup(d: StartFromIssuesDeps, got: FoundItems, none: string, narrow: string): number | null {
+  if (got.items.length === 0) { d.print(none); return 1; }
+  if (got.total > MAX_GROUP) {
+    d.print(`${got.total} issues match — gov starts at most ${MAX_GROUP} at once. ${narrow}`);
+    return 2;
   }
-  const parse = d.tracker.parseItemRef.bind(d.tracker);
-  const { refs, bad } = parseIssueList(o.refs, parse, d.org);
+  return null;
+}
+
+const listLines = (items: readonly FoundItem[], numbered = false): string[] =>
+  items.map((f, i) => `  ${numbered ? `${String(i + 1).padStart(2)}. ` : "• "}${f.short}  ${f.title}`);
+
+/** Turn whichever way the issues were named into one list of references — or an exit code, with the reason printed. */
+async function nameIssues(d: StartFromIssuesDeps, o: StartFromIssuesOpts): Promise<Named | number> {
+  const t = d.tracker;
+  const ways = [o.refs !== undefined, o.query !== undefined, o.parent !== undefined, o.pick === true].filter(Boolean).length;
+  if (ways !== 1) {
+    d.print("Name the issues one way: issue references, --issues '<query>', --parent <ref> or --pick.");
+    return 2;
+  }
+
+  if (o.query !== undefined) {
+    if (!t.findItems) return unsupported(d, "search for issues");
+    if (!o.query.trim()) { d.print("--issues needs a query — e.g. --issues 'label:bug milestone:\"v3\"'"); return 2; }
+    const got = await t.findItems(o.query, d.org, MAX_GROUP);
+    if (!got.ok) { d.print(`gov could not search for issues — nothing was created: ${got.reason}`); return 1; }
+    const stop = checkGroup(d, got.value, `No open issues match: ${o.query}`, "Narrow the query.");
+    if (stop !== null) return stop;
+    d.print(`${got.value.items.length} open issue(s) match ${o.query}:`);
+    for (const l of listLines(got.value.items)) d.print(l);
+    return { refs: got.value.items, confirmRoute: true };
+  }
+
+  if (o.parent !== undefined) {
+    if (!t.childrenOf) return unsupported(d, "read an issue's sub-issues");
+    if (!t.parseItemRef) return unsupported(d, "read issue references");
+    const parent = t.parseItemRef(o.parent, d.org);
+    if (!parent) { d.print(`Not an issue reference: ${o.parent}`); return 2; }
+    const [item, kids] = await Promise.all([t.item(parent.ref), t.childrenOf(parent.ref, MAX_GROUP + 1)]);
+    if (!item.ok) { d.print(`gov could not read ${parent.short} — nothing was created: ${item.reason}`); return 1; }
+    if (!kids.ok) { d.print(`gov could not read the sub-issues of ${parent.short} — nothing was created: ${kids.reason}`); return 1; }
+    // Closed children are done work, not part of the start; say how many were left out.
+    const open = kids.value.items.filter((k) => k.state === "open");
+    const closed = kids.value.items.length - open.length;
+    const stop = checkGroup(d, { items: open, total: kids.value.total - closed }, `${parent.short} has no open sub-issues.`, "Start from a smaller parent, or name the issues.");
+    if (stop !== null) return stop;
+    d.print(`${parent.short} (${item.value.title}) has ${open.length} open sub-issue(s)${closed ? ` — ${closed} closed, left out` : ""}:`);
+    for (const l of listLines(open)) d.print(l);
+    // The project is named after the parent — it is the umbrella the person chose.
+    return { refs: open, name: deriveProjectName({ short: parent.short, title: item.value.title }), confirmRoute: true };
+  }
+
+  if (o.pick) {
+    if (!t.assignedToMe) return unsupported(d, "list the issues assigned to you");
+    if (!o.interactive) { d.print("--pick needs a terminal. Name the issues instead: gov work <issue-ref>[,…] or --issues '<query>'"); return 2; }
+    const got = await t.assignedToMe(d.org, MAX_GROUP);
+    if (!got.ok) { d.print(`gov could not list your issues: ${got.reason}`); return 1; }
+    const list = got.value.items;
+    if (list.length === 0) { d.print(`No open issues in ${d.org} are assigned to you. Name the issues instead: gov work <issue-ref>[,…]`); return 1; }
+    d.print(got.value.total > list.length
+      ? `Your open issues — the ${list.length} most recently updated of ${got.value.total}:`
+      : "Your open issues:");
+    for (const l of listLines(list, true)) d.print(l);
+    for (;;) {
+      const a = await d.prompt("Work on which? (e.g. 1,3-5 or all; Enter to cancel): ");
+      if (!a.trim()) { d.print("  Nothing was created."); return 1; }
+      const picked = parsePickSelection(a, list.length);
+      if (picked) return { refs: picked.map((i) => list[i]!), confirmRoute: false };
+      d.print(`  Numbers from 1 to ${list.length}, ranges like 3-5, or all.`);
+    }
+  }
+
+  if (!t.parseItemRef) return unsupported(d, "read issue references");
+  const { refs, bad } = parseIssueList(o.refs ?? "", t.parseItemRef.bind(t), d.org);
   if (bad.length || refs.length === 0) {
     d.print(`Not issue references: ${bad.join(", ") || "(none given)"}`);
     d.print("  Name issues as a URL, owner/repo#n or repo#n, comma-separated — e.g. gov work api#12,api#13");
     return 2;
   }
+  if (refs.length > MAX_GROUP) { d.print(`${refs.length} issues named — gov starts at most ${MAX_GROUP} at once.`); return 2; }
+  return { refs, confirmRoute: false };
+}
+
+/** Ask yes/no; `--yes` answers yes, no terminal answers "run it with --yes" (exit 2). Null means go on. */
+async function confirm(d: StartFromIssuesDeps, o: StartFromIssuesOpts, question: string): Promise<number | null> {
+  if (o.yes) return null;
+  if (!o.interactive) {
+    d.print("");
+    d.print("  Nothing was done. Without a terminal to confirm in, run it again with --yes.");
+    return 2;
+  }
+  const a = (await d.prompt(question)).trim().toLowerCase();
+  if (a === "y" || a === "yes") return null;
+  d.print("  Nothing was done.");
+  return 1;
+}
+
+/** Run `gov work <issue-ref>[,…]` (or `--issues`, `--parent`, `--pick`). Returns the exit code. */
+export async function startFromIssues(d: StartFromIssuesDeps, o: StartFromIssuesOpts): Promise<number> {
+  const named = await nameIssues(d, o);
+  if (typeof named === "number") return named;
+  const refs = named.refs;
   const shortOf = new Map(refs.map((r) => [r.ref.url, r.short]));
   const short = (i: ItemRef): string => shortOf.get(i.url) ?? i.url;
 
@@ -105,7 +233,8 @@ export async function startFromIssues(d: StartFromIssuesDeps, o: StartFromIssues
   if (!facts) return 1;
 
   const canWrite = (b: ProjectRef): boolean => b.owner.toLowerCase() === d.org.toLowerCase() && d.canWriteBoard(b.number);
-  let plan: StartPlan = planStart(facts, { canWrite, ...(o.name ? { name: o.name } : {}) });
+  const name = o.name ?? named.name;
+  let plan: StartPlan = planStart(facts, { canWrite, ...(name ? { name } : {}) });
 
   if (plan.kind === "stop") {
     for (const l of plan.lines) d.print(l);
@@ -120,6 +249,11 @@ export async function startFromIssues(d: StartFromIssuesDeps, o: StartFromIssues
 
   if (plan.kind === "route") {
     for (const l of describePlan(plan, short)) d.print(l);
+    // A group gov found (query, parent) is confirmed before its task starts; issues the person typed or picked are not.
+    if (named.confirmRoute) {
+      const c = await confirm(d, o, `Start work on these ${plan.issues.length} issue(s) there? [y/n]: `);
+      if (c !== null) return c;
+    }
     return finish(d, plan.board.number, false, issueUrls, o);
   }
 

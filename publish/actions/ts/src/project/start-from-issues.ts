@@ -175,3 +175,30 @@ export function describePlan(plan: StartPlan, short: (i: ItemRef) => string = (i
     `  Then:    seed it, start a task branch for these issues, and open your agent.`,
   ];
 }
+
+// ── Naming a group by other means (gadf#479 slice 3) ───────────────────────────────────────────────────────────
+
+/**
+ * The most issues one start takes. A query, a parent or the picker may turn up more; gov then asks the person to
+ * narrow it rather than open a project of 200 issues by accident. A task this size is already a smell.
+ */
+export const MAX_GROUP = 30;
+
+/**
+ * A picker answer: `all`, or 1-based numbers and ranges (`1,3-5`, spaces allowed). Null when it names nothing, or
+ * anything outside 1..count. Returns the indexes (0-based), de-duplicated, in the order the list showed them.
+ */
+export function parsePickSelection(text: string, count: number): number[] | null {
+  const t = text.trim().toLowerCase();
+  if (!t) return null;
+  if (t === "all" || t === "a" || t === "*") return count > 0 ? [...Array(count).keys()] : null;
+  const picked = new Set<number>();
+  for (const part of t.split(/[\s,]+/).filter(Boolean)) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) return null;
+    const a = Number(m[1]), b = Number(m[2] ?? m[1]);
+    if (a < 1 || b < a || b > count) return null;
+    for (let i = a; i <= b; i++) picked.add(i - 1);
+  }
+  return picked.size ? [...picked].sort((x, y) => x - y) : null;
+}

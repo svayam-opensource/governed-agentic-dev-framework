@@ -6,7 +6,8 @@
  * tracker (board, anchor, issues on it, moves).
  */
 import { expect } from "chai";
-import { startFromIssues, type StartFromIssuesDeps } from "../../src/cli/work-from-issues.js";
+import { startFromIssues, workPositional, type StartFromIssuesDeps } from "../../src/cli/work-from-issues.js";
+import { MAX_GROUP } from "../../src/project/start-from-issues.js";
 import { createGovProject, type ProjectEnv } from "../../src/project/create.js";
 import { createMemoryWorkTracker, type MemoryWorkTracker } from "../../src/adapters/memory/work-tracker.js";
 import { createMemoryVcs } from "../../src/adapters/memory/vcs.js";
@@ -26,8 +27,8 @@ interface World {
   answers: string[];
 }
 
-function world(opts: { writable?: number[]; governed?: number[]; prompts?: string[] } = {}): World {
-  const tracker = createMemoryWorkTracker({ projects: [{ ref: X, title: "PRJ-7 · billing" }, { ref: TRACKING, title: "tracking" }, { ref: OTHER_ORG, title: "oss" }] });
+function world(opts: { writable?: number[]; governed?: number[]; prompts?: string[]; me?: string } = {}): World {
+  const tracker = createMemoryWorkTracker({ projects: [{ ref: X, title: "PRJ-7 · billing" }, { ref: TRACKING, title: "tracking" }, { ref: OTHER_ORG, title: "oss" }], ...(opts.me ? { me: opts.me } : {}) });
   const vcs = createMemoryVcs({ repos: [GOV, API].map((repo) => ({ repo, defaultBranch: "main", branches: { main: "abc" } })), identity: { login: "alice", kind: "human" } });
   const env: ProjectEnv = { tracker, vcs, owner: "acme", govRepo: GOV, defaultCodeBranch: "dev" };
   const calls: string[] = [];
@@ -53,8 +54,8 @@ function world(opts: { writable?: number[]; governed?: number[]; prompts?: strin
   return { tracker, deps, calls, out, answers };
 }
 
-async function issue(w: World, title: string, onto: ProjectRef[] = []): Promise<string> {
-  const r = await w.tracker.create(API, { title, body: "", assignee: "alice" }, onto);
+async function issue(w: World, title: string, onto: ProjectRef[] = [], labels: string[] = [], assignee = "alice"): Promise<string> {
+  const r = await w.tracker.create(API, { title, body: "", assignee, labels }, onto);
   if (!r.ok) throw new Error(r.reason);
   return r.value.url;
 }
@@ -157,5 +158,114 @@ describe("gov work <issue-ref> — executor (gadf#479)", () => {
     expect(await startFromIssues(w.deps, { refs: "api#1", interactive: false })).to.equal(1);
     expect(w.calls).to.deep.equal(["open #7"]);
     expect(w.out.join("\n")).to.contain("gov task did not finish");
+  });
+});
+
+describe("gov work --issues / --parent / --pick — naming a group (gadf#479 slice 3)", () => {
+  it("--issues: lists what the query found, then confirms before starting the task on the board that holds them", async () => {
+    const w = world({ prompts: ["y"] });
+    await issue(w, "a", [X], ["bug"]); await issue(w, "b", [X], ["bug"]); await issue(w, "c", [X]);
+    expect(await startFromIssues(w.deps, { query: "label:bug", interactive: true })).to.equal(0);
+    const out = w.out.join("\n");
+    expect(out).to.contain("2 open issue(s) match label:bug");
+    expect(out).to.contain("• api#1  a");
+    expect(out).to.contain("? Start work on these 2 issue(s) there?");
+    expect(w.calls).to.deep.equal(["open #7", "task /work/PRJ-7 1,2", "open #7 launch"]);
+  });
+
+  it("--issues without a terminal or --yes starts nothing; with --yes it does", async () => {
+    const w = world();
+    await issue(w, "a", [X], ["bug"]);
+    expect(await startFromIssues(w.deps, { query: "label:bug", interactive: false })).to.equal(2);
+    expect(w.calls).to.deep.equal([]);
+    expect(await startFromIssues(w.deps, { query: "label:bug", interactive: false, yes: true })).to.equal(0);
+    expect(w.calls[0]).to.equal("open #7");
+  });
+
+  it("--issues on the create path asks ONCE — the create confirmation lists the issues", async () => {
+    const w = world({ prompts: ["y"] });
+    await issue(w, "Fix login", [], ["bug"]);
+    expect(await startFromIssues(w.deps, { query: "label:bug", interactive: true })).to.equal(0);
+    expect(w.out.filter((l) => l.startsWith("? "))).to.deep.equal(["? Create this project? [y]es / [n]o / [r]ename: "]);
+  });
+
+  it("--issues: no match is exit 1; more than the cap is exit 2 (narrow it) — nothing is written either way", async () => {
+    const w = world();
+    expect(await startFromIssues(w.deps, { query: "label:nothing", interactive: false, yes: true })).to.equal(1);
+    expect(w.out.join("\n")).to.contain("No open issues match: label:nothing");
+    for (let i = 0; i <= MAX_GROUP; i++) await issue(w, `t${i}`, [], ["many"]);
+    expect(await startFromIssues(w.deps, { query: "label:many", interactive: false, yes: true })).to.equal(2);
+    expect(w.out.join("\n")).to.contain(`${MAX_GROUP + 1} issues match — gov starts at most ${MAX_GROUP} at once`);
+    expect(w.calls).to.deep.equal([]);
+  });
+
+  it("--parent: its OPEN sub-issues, closed ones counted and left out; the project is named after the parent", async () => {
+    const w = world();
+    const parent = await issue(w, "Checkout revamp");
+    const k1 = await issue(w, "cart"), k2 = await issue(w, "pay"), k3 = await issue(w, "old");
+    for (const k of [k1, k2, k3]) w.tracker.setParent({ url: k }, { url: parent });
+    w.tracker.closeItem({ url: k3 });
+    expect(await startFromIssues(w.deps, { parent: "api#1", interactive: false, yes: true })).to.equal(0);
+    const out = w.out.join("\n");
+    expect(out).to.contain("api#1 (Checkout revamp) has 2 open sub-issue(s) — 1 closed, left out");
+    expect(out).to.contain("Project: api-1-checkout-revamp");
+    const created = Number(/open #(\d+) seed/.exec(w.calls[0]!)![1]);
+    expect(w.calls[1]).to.equal(`task /work/PRJ-${created} 2,3`);
+  });
+
+  it("--parent: none open is exit 1; a parent that is not a reference is exit 2", async () => {
+    const w = world();
+    await issue(w, "lonely");
+    expect(await startFromIssues(w.deps, { parent: "api#1", interactive: false, yes: true })).to.equal(1);
+    expect(w.out.join("\n")).to.contain("api#1 has no open sub-issues.");
+    expect(await startFromIssues(w.deps, { parent: "banana", interactive: false, yes: true })).to.equal(2);
+  });
+
+  it("--pick: lists the invoker's open issues newest first, re-asks on a bad answer, starts what was picked", async () => {
+    const w = world({ me: "alice", prompts: ["9", "1,3", "y"] });
+    await issue(w, "oldest"); await issue(w, "someone else's", [], [], "bob"); await issue(w, "middle"); await issue(w, "newest");
+    expect(await startFromIssues(w.deps, { pick: true, interactive: true })).to.equal(0);
+    const out = w.out.join("\n");
+    expect(out).to.contain(" 1. api#4  newest");
+    expect(out).to.not.contain("someone else's");
+    expect(out).to.contain("Numbers from 1 to 3");
+    const created = Number(/open #(\d+) seed/.exec(w.calls[0]!)![1]);
+    expect(w.calls[1], "newest (#4) and oldest (#1), in the order shown").to.equal(`task /work/PRJ-${created} 4,1`);
+  });
+
+  it("--pick: needs a terminal (exit 2); Enter cancels (exit 1); nothing assigned is exit 1", async () => {
+    const w = world({ me: "alice", prompts: [""] });
+    await issue(w, "a");
+    expect(await startFromIssues(w.deps, { pick: true, interactive: false })).to.equal(2);
+    expect(await startFromIssues(w.deps, { pick: true, interactive: true })).to.equal(1);
+    const nobody = world({ me: "carol" });
+    await issue(nobody, "a");
+    expect(await startFromIssues(nobody.deps, { pick: true, interactive: true })).to.equal(1);
+    expect(nobody.out.join("\n")).to.contain("No open issues in acme are assigned to you");
+    expect([...w.calls, ...nobody.calls]).to.deep.equal([]);
+  });
+
+  it("naming the issues two ways at once is a usage error", async () => {
+    const w = world();
+    expect(await startFromIssues(w.deps, { refs: "api#1", pick: true, interactive: true })).to.equal(2);
+    expect(await startFromIssues(w.deps, { interactive: true })).to.equal(2);
+  });
+
+  it("a tracker without the method says so and writes nothing — gov never falls back to GitHub", async () => {
+    const w = world();
+    await issue(w, "a", [], ["bug"]);
+    const { findItems: _f, childrenOf: _c, assignedToMe: _a, ...bare } = w.tracker;
+    w.deps = { ...w.deps, tracker: bare };
+    for (const o of [{ query: "label:bug" }, { parent: "api#1" }, { pick: true }]) {
+      expect(await startFromIssues(w.deps, { ...o, interactive: true, yes: true })).to.equal(1);
+    }
+    expect(w.out.filter((l) => l.startsWith("This work tracker cannot"))).to.have.length(3);
+  });
+
+  it("the positional is never a flag's value — `--issues 'label:bug'` is not a project pattern", () => {
+    expect(workPositional(["--issues", "label:bug"])).to.equal(undefined);
+    expect(workPositional(["--name", "x", "api#1"])).to.equal("api#1");
+    expect(workPositional(["PRJ-43-billing", "--agent", "claude"])).to.equal("PRJ-43-billing");
+    expect(workPositional(["--issues=label:bug", "--yes"])).to.equal(undefined);
   });
 });

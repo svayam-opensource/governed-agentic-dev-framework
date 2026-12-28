@@ -178,3 +178,82 @@ describe("start from issues — the port methods", () => {
     expect(repos.ok && repos.value).to.deep.equal([{ owner: "acme", name: "api" }]);
   });
 });
+
+describe("start from issues — naming a group (gadf#479 slice 3)", () => {
+  it("parsePickSelection: numbers, ranges, all; null for anything out of range or not a number", async () => {
+    const { parsePickSelection } = await import("../../src/project/start-from-issues.js");
+    expect(parsePickSelection("1,3-5", 5)).to.deep.equal([0, 2, 3, 4]);
+    expect(parsePickSelection(" 3 1 1 ", 3)).to.deep.equal([0, 2]);
+    expect(parsePickSelection("all", 2)).to.deep.equal([0, 1]);
+    for (const bad of ["", "0", "6", "2-1", "1-9", "x", "1,,y"]) expect(parsePickSelection(bad, 5), bad).to.equal(null);
+  });
+
+  it("GitHub: the query is the person's own, plus issue / open / org scope only where it names none", async () => {
+    const { scopeGithubQuery } = await import("../../src/adapters/github/find.js");
+    expect(scopeGithubQuery("label:bug  milestone:\"v3\"", "acme")).to.equal("label:bug milestone:\"v3\" is:issue is:open org:acme");
+    expect(scopeGithubQuery("repo:oss/x is:closed type:issue", "acme")).to.equal("repo:oss/x is:closed type:issue");
+    expect(scopeGithubQuery("assignee:@me org:other", "acme")).to.equal("assignee:@me org:other is:issue is:open");
+    expect(scopeGithubQuery("-repo:acme/junk label:bug", "acme"), "a negated scope still names one").to.not.contain("org:acme");
+  });
+
+  it("GitHub: reply nodes become found items — pull requests and unreadable nodes are dropped; the total is kept", async () => {
+    const { foundFromReply } = await import("../../src/adapters/github/find.js");
+    const node = (n: number, state = "OPEN", __typename = "Issue") => ({ __typename, url: `https://github.com/acme/api/issues/${n}`, number: n, title: `t${n}`, state, repository: { name: "api", owner: { login: "acme" } } });
+    const got = foundFromReply([node(1), node(2, "CLOSED"), node(3, "OPEN", "PullRequest"), null, {}], 57);
+    expect(got.total).to.equal(57);
+    expect(got.items).to.deep.equal([
+      { ref: { url: "https://github.com/acme/api/issues/1" }, short: "api#1", title: "t1", state: "open" },
+      { ref: { url: "https://github.com/acme/api/issues/2" }, short: "api#2", title: "t2", state: "closed" },
+    ]);
+  });
+
+  it("GitHub adapter: the query travels as a GraphQL variable, never spliced into the query text", async () => {
+    const { createGithubWorkTracker } = await import("../../src/adapters/github/work-tracker.js");
+    const seen: string[][] = [];
+    const reply = { data: { search: { issueCount: 1, nodes: [{ __typename: "Issue", url: "https://github.com/acme/api/issues/4", number: 4, title: "x", state: "OPEN", repository: { name: "api", owner: { login: "acme" } } }] } } };
+    const t = createGithubWorkTracker({ gh: (args) => { seen.push([...args]); return { status: 0, stdout: JSON.stringify(reply), stderr: "" }; } });
+    const got = await t.findItems!('label:"x" } evil {', "acme", 500);
+    expect(got.ok && got.value.items.map((i) => i.short)).to.deep.equal(["api#4"]);
+    const args = seen[0]!;
+    const query = args.find((a) => a.startsWith("query="))!;
+    expect(query).to.not.contain("evil");
+    expect(args).to.include('q=label:"x" } evil { is:issue is:open org:acme');
+    expect(args, "one page at most").to.include("n=100");
+  });
+
+  it("GitHub adapter: sub-issues of an issue; something that is not an issue fails", async () => {
+    const { createGithubWorkTracker } = await import("../../src/adapters/github/work-tracker.js");
+    let reply: unknown = { data: { resource: { __typename: "Issue", subIssues: { totalCount: 2, nodes: [{ url: "https://github.com/acme/api/issues/5", number: 5, title: "k", state: "OPEN", repository: { name: "api", owner: { login: "acme" } } }] } } } };
+    const t = createGithubWorkTracker({ gh: () => ({ status: 0, stdout: JSON.stringify(reply), stderr: "" }) });
+    const got = await t.childrenOf!({ url: "https://github.com/acme/api/issues/1" }, 31);
+    expect(got.ok && got.value.total).to.equal(2);
+    reply = { data: { resource: { __typename: "PullRequest" } } };
+    expect((await t.childrenOf!({ url: "https://github.com/acme/api/pull/1" }, 31)).ok).to.equal(false);
+  });
+
+  it("memory: its own little query language, children, and assigned-to-me — enough to prove the seam", async () => {
+    const t = createMemoryWorkTracker({ me: "alice" });
+    const api = { owner: "acme", name: "api" }, web = { owner: "acme", name: "web" };
+    const mk = async (where: RepoRef, title: string, labels: string[] = [], assignee = "alice") => {
+      const r = await t.create(where, { title, body: "", assignee, labels });
+      if (!r.ok) throw new Error(r.reason);
+      return r.value;
+    };
+    const a = await mk(api, "Fix login", ["bug"]), b = await mk(web, "Login page", ["bug"], "bob"), c = await mk(api, "Docs", []);
+    t.closeItem(c);
+    const q = async (text: string) => { const r = await t.findItems!(text, "acme", 30); return r.ok ? r.value.items.map((i) => i.short) : r.reason; };
+    expect(await q("label:bug")).to.deep.equal(["api#1", "web#1"]);
+    expect(await q("label:bug repo:web")).to.deep.equal(["web#1"]);
+    expect(await q("login fix")).to.deep.equal(["api#1"]);
+    expect(await q("is:closed")).to.deep.equal(["api#2"]);
+    const other = await t.findItems!("label:bug", "oss", 30);
+    expect(other.ok && other.value.items, "another owner's scope sees none of acme's").to.deep.equal([]);
+    const capped = await t.findItems!("label:bug", "acme", 1);
+    expect(capped.ok && [capped.value.items.length, capped.value.total]).to.deep.equal([1, 2]);
+    t.setParent(b, a);
+    const kids = await t.childrenOf!(a, 30);
+    expect(kids.ok && kids.value.items.map((i) => i.short)).to.deep.equal(["web#1"]);
+    const mine = await t.assignedToMe!("acme", 30);
+    expect(mine.ok && mine.value.items.map((i) => i.short), "open, mine, newest first").to.deep.equal(["api#1"]);
+  });
+});

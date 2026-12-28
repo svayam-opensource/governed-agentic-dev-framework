@@ -20,11 +20,12 @@ import { fail, ok, type Result } from "../../ports/result.js";
 import type { RepoRef } from "../../ports/vcs.js";
 import {
   STATE_NAMES, linkMarker, statusAsResult, stateOfStatus,
-  type BoardCloseResult, type BoardStatusResult, type BoardWriter, type Item, type ItemRef, type LinkKind,
+  type BoardCloseResult, type BoardStatusResult, type BoardWriter, type FoundItems, type Item, type ItemRef, type LinkKind,
   type ProjectRef, type WorkState, type WorkTrackerPort,
 } from "../../ports/work-tracker.js";
 import { defaultGhRun, ghCall, ghFailure, ghJson, type GhReply, type GhRun } from "./gh.js";
 import { githubRepoOf, parseGithubItemRef } from "./item-ref.js";
+import { GITHUB_PAGE_MAX, SEARCH_ISSUES, SUB_ISSUES, foundFromReply, scopeGithubQuery } from "./find.js";
 
 const ITEMS_OF_ISSUE = `query($url: URI!) {
   resource(url: $url) {
@@ -286,6 +287,17 @@ export function createGithubWorkTracker(deps: GithubWorkTrackerDeps = {}): WorkT
     return ghFailure(r, `closing ${i.url}`);
   };
 
+  /** GitHub search for issues (gadf#479 slice 3): the person's query, scoped by {@link scopeGithubQuery}, one page. */
+  const findItems = (query: string, defaultOwner: string, limit: number): Result<FoundItems> => {
+    type Reply = { data?: { search?: { issueCount?: number; nodes?: Parameters<typeof foundFromReply>[0] } } };
+    const q = scopeGithubQuery(query, defaultOwner);
+    const n = Math.max(1, Math.min(limit, GITHUB_PAGE_MAX));
+    const j = ghJson<Reply>(gh, ["api", "graphql", "-f", `query=${SEARCH_ISSUES}`, "-f", `q=${q}`, "-F", `n=${n}`], `searching issues (${q})`);
+    if (!j.ok) return j;
+    const s = j.value.data?.search;
+    return s ? ok(foundFromReply(s.nodes, s.issueCount)) : fail(`searching issues (${q}): GitHub's answer had no results`);
+  };
+
   const linkByMarker = (on: ItemRef, a: ItemRef, kind: LinkKind, b: ItemRef, note = ""): Result<{ via: "marker" }> => {
     const say = { blocks: `Blocked by ${a.url}.`, relates: `Related to ${b.url}.`, "moved-to": `Moved to ${b.url}.` }[kind];
     const c = comment(on, `${say}${note}\n\n${linkMarker(a, kind, b)}`);
@@ -346,6 +358,20 @@ export function createGithubWorkTracker(deps: GithubWorkTrackerDeps = {}): WorkT
       if (!r || (r.__typename !== "Issue" && r.__typename !== "PullRequest")) return fail(`${i.url} is not an issue or pull request this token can read`);
       return ok(projectsFromReply(r));
     },
+
+    async findItems(query, defaultOwner, limit) { return findItems(query, defaultOwner, limit); },
+
+    async childrenOf(i, limit) {
+      type Reply = { data?: { resource?: { __typename?: string; subIssues?: { totalCount?: number; nodes?: Parameters<typeof foundFromReply>[0] } } | null } };
+      const n = Math.max(1, Math.min(limit, GITHUB_PAGE_MAX));
+      const j = ghJson<Reply>(gh, ["api", "graphql", "-f", `query=${SUB_ISSUES}`, "-f", `url=${i.url}`, "-F", `n=${n}`], `reading the sub-issues of ${i.url}`);
+      if (!j.ok) return j;
+      const r = j.value.data?.resource;
+      if (!r || r.__typename !== "Issue") return fail(`${i.url} is not an issue this token can read`);
+      return ok(foundFromReply(r.subIssues?.nodes, r.subIssues?.totalCount));
+    },
+
+    async assignedToMe(defaultOwner, limit) { return findItems("assignee:@me sort:updated-desc", defaultOwner, limit); },
 
     async create(where, item, onto = []) {
       if (!item.assignee?.trim()) return fail("an item needs an assignee — gov never creates an unassigned one");
