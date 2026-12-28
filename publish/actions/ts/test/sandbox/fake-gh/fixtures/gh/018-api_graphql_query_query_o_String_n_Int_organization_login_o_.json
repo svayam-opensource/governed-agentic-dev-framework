@@ -1,0 +1,19 @@
+{
+  "shape": "api graphql <query:query($o:String!,$n:Int!){organization(login:$o)> [--jq -F -f:query]",
+  "argv": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){viewerCanUpdate}}}",
+    "-F",
+    "o=acme",
+    "-F",
+    "n=3",
+    "--jq",
+    ".data.organization.projectV2.viewerCanUpdate"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "true\n",
+  "stderr": ""
+}

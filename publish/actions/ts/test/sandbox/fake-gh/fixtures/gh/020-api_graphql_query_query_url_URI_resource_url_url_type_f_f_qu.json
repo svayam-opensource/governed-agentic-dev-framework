@@ -1,0 +1,15 @@
+{
+  "shape": "api graphql <query:query($url: URI!) { resource(url: $url) { __type> [-f -f:query]",
+  "argv": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($url: URI!) {\n  resource(url: $url) {\n    __typename\n    ... on Issue { id projectItems(first: 50) { nodes { ...item } } }\n    ... on PullRequest { id projectItems(first: 50) { nodes { ...item } } }\n  }\n}\nfragment item on ProjectV2Item {\n  id\n  project {\n    id number\n    owner { ... on Organization { login } ... on User { login } }\n    field(name: \"Status\") { __typename ... on ProjectV2SingleSelectField { id options { id name } } }\n  }\n}",
+    "-f",
+    "url=https://github.com/acme/gov_repo/issues/2"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "{\"data\":{\"resource\":{\"__typename\":\"Issue\",\"id\":\"I_sandbox_1\",\"projectItems\":{\"nodes\":[{\"id\":\"PVTI_sandbox_2\",\"project\":{\"id\":\"PVT_sandbox_1\",\"number\":3,\"owner\":{\"login\":\"acme\"},\"field\":{\"__typename\":\"ProjectV2SingleSelectField\",\"id\":\"PVTSSF_sandbox_1\",\"options\":[{\"id\":\"f75ad846\",\"name\":\"Todo\"},{\"id\":\"47fc9ee4\",\"name\":\"In Progress\"},{\"id\":\"98236657\",\"name\":\"Done\"}]}}}]}}}}",
+  "stderr": ""
+}

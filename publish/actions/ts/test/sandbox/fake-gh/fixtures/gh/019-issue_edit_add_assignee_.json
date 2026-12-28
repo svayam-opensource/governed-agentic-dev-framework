@@ -1,0 +1,14 @@
+{
+  "shape": "issue edit [--add-assignee]",
+  "argv": [
+    "issue",
+    "edit",
+    "https://github.com/acme/gov_repo/issues/2",
+    "--add-assignee",
+    "sandbox-you"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "https://github.com/acme/gov_repo/issues/2\n",
+  "stderr": ""
+}

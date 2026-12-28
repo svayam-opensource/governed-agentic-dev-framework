@@ -1,0 +1,21 @@
+{
+  "shape": "api graphql <mutation:mutation($project: ID!, $item: ID!, $field: ID!,> [-f -f:query]",
+  "argv": [
+    "api",
+    "graphql",
+    "-f",
+    "query=mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {\n  updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) {\n    projectV2Item { id }\n  }\n}",
+    "-f",
+    "project=PVT_sandbox_1",
+    "-f",
+    "item=PVTI_sandbox_2",
+    "-f",
+    "field=PVTSSF_sandbox_1",
+    "-f",
+    "option=47fc9ee4"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "{\"data\":{\"updateProjectV2ItemFieldValue\":{\"projectV2Item\":{\"id\":\"PVTI_sandbox_2\"}}}}",
+  "stderr": ""
+}

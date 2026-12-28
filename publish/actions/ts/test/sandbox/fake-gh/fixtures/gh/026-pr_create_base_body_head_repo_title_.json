@@ -1,0 +1,21 @@
+{
+  "shape": "pr create [--base --body --head --repo --title]",
+  "argv": [
+    "pr",
+    "create",
+    "--repo",
+    "acme/gov_repo",
+    "--base",
+    "main",
+    "--head",
+    "BRNCH-3-make-the-policy-ours",
+    "--title",
+    "close-project: PRJ-3-make-the-policy-ours → main",
+    "--body",
+    "Automated project close for **PRJ-3-make-the-policy-ours** (2026-12-28). Promotes projects/PRJ-3-make-the-policy-ours/ (knowledge + agent.md) to main. Status is GitHub-derived — the board is closed at close."
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "https://github.com/acme/gov_repo/pull/4\n",
+  "stderr": ""
+}

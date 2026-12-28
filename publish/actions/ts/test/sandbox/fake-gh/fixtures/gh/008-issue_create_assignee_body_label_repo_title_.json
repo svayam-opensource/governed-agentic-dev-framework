@@ -1,0 +1,21 @@
+{
+  "shape": "issue create [--assignee --body --label --repo --title]",
+  "argv": [
+    "issue",
+    "create",
+    "--repo",
+    "acme/gov_repo",
+    "--title",
+    "Make the policy ours: project scope & anchor",
+    "--body",
+    "Anchor issue for the project on GitHub Project #3 — *Make the policy ours*.\n\nOwners = this issue's assignees (managed via `prj manage`). Status carrier:\na `paused` or `cancelled` label here drives the project's derived lifecycle\nstatus (with the board's open/closed state). Long-lived scope marker; closed at\nproject close.",
+    "--assignee",
+    "sandbox-you",
+    "--label",
+    "anchor"
+  ],
+  "stdin": null,
+  "exit": 1,
+  "stdout": "",
+  "stderr": "could not add label: 'anchor' not found\n"
+}

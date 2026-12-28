@@ -1,0 +1,17 @@
+{
+  "shape": "api graphql <query:query($org:String!){ organization(login:$org){ r> [--jq -f -f:query]",
+  "argv": [
+    "api",
+    "graphql",
+    "-f",
+    "org=acme",
+    "-f",
+    "query=query($org:String!){ organization(login:$org){ repositories(first:100){ pageInfo{ hasNextPage } nodes{ nameWithOwner object(expression:\"HEAD:org-config.yaml\"){ __typename } } } } }",
+    "--jq",
+    "{repos: [.data.organization.repositories.nodes[] | select(.object != null) | .nameWithOwner], more: .data.organization.repositories.pageInfo.hasNextPage}"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "{\"more\":false,\"repos\":[\"acme/gov_repo\"]}\n",
+  "stderr": ""
+}

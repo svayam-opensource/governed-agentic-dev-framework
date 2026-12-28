@@ -1,0 +1,15 @@
+{
+  "shape": "repo create [--private --template]",
+  "argv": [
+    "repo",
+    "create",
+    "acme/gov_repo",
+    "--template",
+    "svayam-opensource/governed-agentic-dev-framework",
+    "--private"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "https://github.com/acme/gov_repo\n",
+  "stderr": ""
+}

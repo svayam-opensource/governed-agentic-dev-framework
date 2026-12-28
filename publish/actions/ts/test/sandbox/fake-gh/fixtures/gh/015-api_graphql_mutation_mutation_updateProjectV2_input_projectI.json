@@ -1,0 +1,13 @@
+{
+  "shape": "api graphql <mutation:mutation{updateProjectV2(input:{projectId:\"PVT_k> [-f:query]",
+  "argv": [
+    "api",
+    "graphql",
+    "-f",
+    "query=mutation{updateProjectV2(input:{projectId:\"PVT_sandbox_1\",title:\"PRJ-3 · Make the policy ours\"}){projectV2{id}}}"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "{\"data\":{\"updateProjectV2\":{\"projectV2\":{\"id\":\"PVT_sandbox_1\"}}}}",
+  "stderr": ""
+}

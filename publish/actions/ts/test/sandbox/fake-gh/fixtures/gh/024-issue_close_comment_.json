@@ -1,0 +1,14 @@
+{
+  "shape": "issue close [--comment]",
+  "argv": [
+    "issue",
+    "close",
+    "https://github.com/acme/gov_repo/issues/2",
+    "--comment",
+    "Task `BRNCH-3-make-the-policy-ours.ISSUE-2` merged into `BRNCH-3-make-the-policy-ours`."
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "",
+  "stderr": "✓ Closed issue acme/gov_repo#2 (Put our name on the policy)\n"
+}

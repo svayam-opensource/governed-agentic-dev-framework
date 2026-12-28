@@ -1,0 +1,19 @@
+{
+  "shape": "issue create [--assignee --body --repo --title]",
+  "argv": [
+    "issue",
+    "create",
+    "--repo",
+    "acme/gov_repo",
+    "--title",
+    "Put our name on the policy",
+    "--body",
+    "Edit policies/policy-document.yaml: title and approved_by.",
+    "--assignee",
+    "sandbox-you"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "https://github.com/acme/gov_repo/issues/2\n",
+  "stderr": ""
+}

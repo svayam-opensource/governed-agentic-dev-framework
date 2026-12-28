@@ -1,0 +1,13 @@
+{
+  "shape": "api repos/:owner/:repo/contents [--jq]",
+  "argv": [
+    "api",
+    "repos/acme/gov_repo/contents",
+    "--jq",
+    "length"
+  ],
+  "stdin": null,
+  "exit": 1,
+  "stdout": "{\"message\":\"This repository is empty.\",\"documentation_url\":\"https://docs.github.com/v3/repos/contents/#get-contents\",\"status\":\"404\"}",
+  "stderr": "gh: This repository is empty. (HTTP 404)\n"
+}

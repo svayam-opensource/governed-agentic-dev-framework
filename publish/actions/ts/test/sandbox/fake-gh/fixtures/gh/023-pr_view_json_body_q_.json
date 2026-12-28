@@ -1,0 +1,16 @@
+{
+  "shape": "pr view --json:body [-q]",
+  "argv": [
+    "pr",
+    "view",
+    "BRNCH-3-make-the-policy-ours.ISSUE-2",
+    "--json",
+    "body",
+    "-q",
+    ".body"
+  ],
+  "stdin": null,
+  "exit": 1,
+  "stdout": "",
+  "stderr": "no pull requests found for branch \"BRNCH-3-make-the-policy-ours.ISSUE-2\"\n"
+}

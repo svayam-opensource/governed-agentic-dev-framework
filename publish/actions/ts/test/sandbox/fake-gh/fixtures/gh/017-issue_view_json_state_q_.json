@@ -1,0 +1,16 @@
+{
+  "shape": "issue view --json:state [-q]",
+  "argv": [
+    "issue",
+    "view",
+    "https://github.com/acme/gov_repo/issues/2",
+    "--json",
+    "state",
+    "-q",
+    ".state"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "OPEN\n",
+  "stderr": ""
+}

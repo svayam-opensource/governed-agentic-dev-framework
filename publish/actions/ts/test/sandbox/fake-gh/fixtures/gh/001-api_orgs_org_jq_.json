@@ -1,0 +1,13 @@
+{
+  "shape": "api orgs/:org [--jq]",
+  "argv": [
+    "api",
+    "orgs/acme",
+    "--jq",
+    ".login"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "acme\n",
+  "stderr": ""
+}

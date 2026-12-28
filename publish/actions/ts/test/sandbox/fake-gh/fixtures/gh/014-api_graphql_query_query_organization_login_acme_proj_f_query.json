@@ -1,0 +1,13 @@
+{
+  "shape": "api graphql <query:query{organization(login:\"acme\"){proj> [-f:query]",
+  "argv": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query{organization(login:\"acme\"){projectV2(number:3){id title}}}"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "{\"data\":{\"organization\":{\"projectV2\":{\"id\":\"PVT_sandbox_1\",\"title\":\"Make the policy ours\"}}}}",
+  "stderr": ""
+}

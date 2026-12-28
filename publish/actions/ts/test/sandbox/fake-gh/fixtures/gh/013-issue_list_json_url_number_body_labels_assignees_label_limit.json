@@ -1,0 +1,21 @@
+{
+  "shape": "issue list --json:url,number,body,labels,assignees [--label --limit --repo --state]",
+  "argv": [
+    "issue",
+    "list",
+    "--repo",
+    "acme/gov_repo",
+    "--label",
+    "anchor",
+    "--state",
+    "all",
+    "--json",
+    "url,number,body,labels,assignees",
+    "--limit",
+    "100"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "[{\"assignees\":[{\"id\":\"U_sandbox_1\",\"login\":\"sandbox-you\",\"name\":\"\",\"databaseId\":10000}],\"body\":\"Anchor issue for the project on GitHub Project #3 — *Make the policy ours*.\\n\\nOwners = this issue's assignees (managed via `prj manage`). Status carrier:\\na `paused` or `cancelled` label here drives the project's derived lifecycle\\nstatus (with the board's open/closed state). Long-lived scope marker; closed at\\nproject close.\",\"labels\":[{\"id\":\"LA_sandbox_1\",\"name\":\"anchor\",\"description\":\"\",\"color\":\"FEF2C0\"}],\"number\":1,\"url\":\"https://github.com/acme/gov_repo/issues/1\"}]\n",
+  "stderr": ""
+}

@@ -1,0 +1,13 @@
+{
+  "shape": "api graphql <query:query { organization(login: \"acme\") {> [-f:query]",
+  "argv": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query {\n  organization(login: \"acme\") {\n    projectV2(number: 3) {\n      id\n      title\n      shortDescription\n      items(first: 100) {\n        pageInfo { hasNextPage endCursor }\n        nodes {\n          content {\n            ... on Issue       { url repository { url } }\n            ... on PullRequest { url repository { url } }\n          }\n        }\n      }\n    }\n  }\n}"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "{\"data\":{\"organization\":{\"projectV2\":{\"id\":\"PVT_sandbox_1\",\"title\":\"Make the policy ours\",\"shortDescription\":null,\"items\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"Y3Vyc29yOnYyOpKqMDAwMDAwMDEuMM4VdqBu\"},\"nodes\":[{\"content\":{\"url\":\"https://github.com/acme/gov_repo/issues/1\",\"repository\":{\"url\":\"https://github.com/acme/gov_repo\"}}}]}}}}}",
+  "stderr": ""
+}

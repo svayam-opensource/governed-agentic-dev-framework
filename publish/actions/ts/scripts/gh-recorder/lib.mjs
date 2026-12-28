@@ -55,6 +55,23 @@ export function sanitize(text, map) {
   return out;
 }
 
+/**
+ * Replace GitHub node ids (`PVT_kw...`, `I_kw...`, `U_kg...`) and large numeric ids with stable stand-ins, so a
+ * fixture keeps its structure (the same id appears in the same places) but carries no real identifier.
+ * `state` is a Map the caller reuses across texts, so the numbering is consistent across one export.
+ */
+export function scrubIds(text, state) {
+  if (typeof text !== "string") return text;
+  const stand = (kind, v) => {
+    const k = `${kind}:${v}`;
+    if (!state.has(k)) state.set(k, `${kind}_sandbox_${[...state.keys()].filter((x) => x.startsWith(`${kind}:`)).length + 1}`);
+    return state.get(k);
+  };
+  let out = text.replace(/\b(PVTSSF|PVTSSO|PVTSSFO|PVTI|PVT|PRR|PR|IC|LA|MDU|I|U|O|R)_[A-Za-z0-9_-]{8,}\b/g, (m, kind) => stand(kind, m));
+  out = out.replace(/("(?:id|databaseId)"\s*:\s*)(\d{6,})/g, (m, pre, n) => `${pre}${stand("n", n).replace("n_sandbox_", "")}0000`);
+  return out;
+}
+
 /** Parse `--map real=replacement` style values into pairs. */
 export function parseMap(items) {
   return items.map((s) => {

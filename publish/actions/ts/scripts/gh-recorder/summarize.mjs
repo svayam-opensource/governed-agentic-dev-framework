@@ -9,10 +9,10 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { parseJsonl, summarize, shapeOf, sanitize, parseMap } from "./lib.mjs";
+import { parseJsonl, summarize, shapeOf, sanitize, parseMap, scrubIds } from "./lib.mjs";
 
 const args = process.argv.slice(2);
-const file = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--fixtures" && args[args.indexOf(a) - 1] !== "--map");
+const file = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--fixtures" && args[args.indexOf(a) - 1] !== "--map" && args[args.indexOf(a) - 1] !== "--exclude");
 if (!file) {
   process.stderr.write("usage: node scripts/gh-recorder/summarize.mjs <recording.jsonl> [--fixtures <dir>] [--map real=replacement]...\n");
   process.exit(2);
@@ -21,6 +21,10 @@ const fixturesDir = args.includes("--fixtures") ? args[args.indexOf("--fixtures"
 const mapItems = [];
 args.forEach((a, i) => { if (a === "--map") mapItems.push(args[i + 1]); });
 const map = parseMap(mapItems);
+const excludes = [];
+args.forEach((a, i) => { if (a === "--exclude") excludes.push(args[i + 1]); });
+const ids = new Map();
+const clean = (t) => scrubIds(sanitize(t, map), ids);
 
 const { entries, bad } = parseJsonl(fs.readFileSync(file, "utf8"));
 if (bad.length) process.stderr.write(`warning: lines not JSON (skipped): ${bad.join(", ")}\n`);
@@ -36,16 +40,17 @@ if (fixturesDir) {
   for (const e of entries) {
     const key = shapeOf(e.argv ?? []).key;
     if (seen.has(key)) continue;
+    if (excludes.some((x) => key.includes(x))) continue;
     seen.add(key);
     n++;
-    const name = `${String(n).padStart(3, "0")}-${key.replace(/[^A-Za-z0-9]+/g, "_").slice(0, 60)}.json`;
+    const name = `${String(n).padStart(3, "0")}-${clean(key).replace(/[^A-Za-z0-9]+/g, "_").slice(0, 60)}.json`;
     const out = {
-      shape: key,
-      argv: (e.argv ?? []).map((a) => sanitize(a, map)),
-      stdin: e.stdin === null || e.stdin === undefined ? null : sanitize(e.stdin, map),
+      shape: clean(key),
+      argv: (e.argv ?? []).map((a) => clean(a)),
+      stdin: e.stdin === null || e.stdin === undefined ? null : clean(e.stdin),
       exit: e.exit,
-      stdout: sanitize(e.stdout ?? "", map),
-      stderr: sanitize(e.stderr ?? "", map),
+      stdout: clean(e.stdout ?? ""),
+      stderr: clean(e.stderr ?? ""),
     };
     fs.writeFileSync(path.join(fixturesDir, name), `${JSON.stringify(out, null, 2)}\n`);
   }

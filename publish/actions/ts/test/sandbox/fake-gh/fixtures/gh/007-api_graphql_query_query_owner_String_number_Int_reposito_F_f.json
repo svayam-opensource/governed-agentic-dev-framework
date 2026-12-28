@@ -1,0 +1,17 @@
+{
+  "shape": "api graphql <query:query($owner: String!, $number: Int!) { reposito> [-F -f -f:query]",
+  "argv": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $number: Int!) {\n  repositoryOwner(login: $owner) {\n    ... on Organization { projectV2(number: $number) { ...p } }\n    ... on User { projectV2(number: $number) { ...p } }\n  }\n}\nfragment p on ProjectV2 { number title closed url shortDescription }",
+    "-f",
+    "owner=acme",
+    "-F",
+    "number=3"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "{\"data\":{\"repositoryOwner\":{\"projectV2\":{\"number\":3,\"title\":\"Make the policy ours\",\"closed\":false,\"url\":\"https://github.com/orgs/acme/projects/3\",\"shortDescription\":null}}}}",
+  "stderr": ""
+}

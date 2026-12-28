@@ -1,0 +1,14 @@
+{
+  "shape": "project close [--owner]",
+  "argv": [
+    "project",
+    "close",
+    "3",
+    "--owner",
+    "acme"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "",
+  "stderr": ""
+}

@@ -1,0 +1,17 @@
+{
+  "shape": "api graphql <query:query($owner: String!, $number: Int!, $after: St> [-F -f -f:query]",
+  "argv": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query($owner: String!, $number: Int!, $after: String) {\n  repositoryOwner(login: $owner) {\n    ... on Organization { projectV2(number: $number) { ...items } }\n    ... on User { projectV2(number: $number) { ...items } }\n  }\n}\nfragment items on ProjectV2 {\n  items(first: 100, after: $after) {\n    pageInfo { hasNextPage endCursor }\n    nodes {\n      id\n      status: fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { name } }\n      content {\n        __typename\n        ... on Issue { url title body state labels(first: 100) { nodes { name } } assignees(first: 50) { nodes { login } } }\n        ... on PullRequest { url title body state labels(first: 100) { nodes { name } } assignees(first: 50) { nodes { login } } }\n      }\n    }\n  }\n}",
+    "-f",
+    "owner=acme",
+    "-F",
+    "number=3"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "{\"data\":{\"repositoryOwner\":{\"projectV2\":{\"items\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[]}}}}}",
+  "stderr": ""
+}

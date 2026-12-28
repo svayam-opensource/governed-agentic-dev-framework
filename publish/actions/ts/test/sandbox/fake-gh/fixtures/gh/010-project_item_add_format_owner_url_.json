@@ -1,0 +1,18 @@
+{
+  "shape": "project item-add [--format --owner --url]",
+  "argv": [
+    "project",
+    "item-add",
+    "3",
+    "--owner",
+    "acme",
+    "--url",
+    "https://github.com/acme/gov_repo/issues/1",
+    "--format",
+    "json"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "{\"body\":\"Anchor issue for the project on GitHub Project #3 — *Make the policy ours*.\\n\\nOwners = this issue's assignees (managed via `prj manage`). Status carrier:\\na `paused` or `cancelled` label here drives the project's derived lifecycle\\nstatus (with the board's open/closed state). Long-lived scope marker; closed at\\nproject close.\",\"id\":\"PVTI_sandbox_1\",\"title\":\"Make the policy ours: project scope & anchor\",\"type\":\"Issue\",\"url\":\"https://github.com/acme/gov_repo/issues/1\"}\n",
+  "stderr": ""
+}

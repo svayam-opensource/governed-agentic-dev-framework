@@ -1,0 +1,14 @@
+{
+  "shape": "label create [--repo]",
+  "argv": [
+    "label",
+    "create",
+    "anchor",
+    "--repo",
+    "acme/gov_repo"
+  ],
+  "stdin": null,
+  "exit": 0,
+  "stdout": "",
+  "stderr": ""
+}
