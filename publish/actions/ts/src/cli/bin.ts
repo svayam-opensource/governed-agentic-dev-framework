@@ -6,7 +6,7 @@
 // banner. It hosts NOTHING: `gov-cicd` (deploy) and `gov-infra` (infrastructure) are independent clients
 // invoked directly, not verbs of this one (adr-three-clients, PRJ-43).
 import { main, runApp, runIde, runSetupCommand, runWork, runAgentInstall, runRulesPropose, runCheck, runPack, runSignal, runProject, runMainMenu, runFirstRunIfNeeded, readCliVersion, helpLines, isKnownCommand } from "./main.js";
-import { confirmContextOrBail } from "./context-gate.js";
+import { confirmContextOrBail, contextReport } from "./context-gate.js";
 import { runEvidence } from "./evidence-run.js";
 import { licenceModuleLoader, runLicence } from "./licence-run.js";
 import { runNpm } from "./npm-run.js";
@@ -65,7 +65,7 @@ async function dispatch(): Promise<number> {
   // repo clone URL before being told anything. They do not have one; that is what they were trying to
   // find out. A command whose whole purpose is to answer "what state am I in?" must never be replaced by
   // a question that presumes the answer.
-  const NO_FIRST_RUN = new Set(["setup", "org", "doctor", "deps", "validate", "check", "evidence", "licence", "npm", "help", "--help", "-h", "--version", "-v"]);
+  const NO_FIRST_RUN = new Set(["setup", "org", "doctor", "context", "deps", "validate", "check", "evidence", "licence", "npm", "help", "--help", "-h", "--version", "-v"]);
 
   // THE SET-UP BREADCRUMB (#391), on EVERY run — including `doctor`, which is all install.ps1 and a terminal-less
   // install.sh ever run. That is how the installer hands gov web's one-time code over: in the environment, taken
@@ -89,6 +89,8 @@ async function dispatch(): Promise<number> {
 
   // context banner + prompt-on-context-change (bail = 0), then dispatch.
   if (!(await confirmContextOrBail(argv))) return 0;
+  // `gov context` — the banner on demand (#945); the gate no longer prints it on every command.
+  if (argv[0] === "context") { for (const l of contextReport()) process.stdout.write(`${l}\n`); return 0; }
   if (argv.length === 0 && process.stdin.isTTY) return runMainMenu();
   if (argv[0] === "setup") return runSetupCommand(argv);
   if (argv[0] === "work") return runWork(argv);
