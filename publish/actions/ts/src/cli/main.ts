@@ -37,6 +37,7 @@ import { log, closeLog, cacheLogin, cachedLogin, phase } from "../log.js";
 import { readExistingOrgConfig, deriveOrgConfig } from "../setup/setup.js";
 import { parseTarget, preflight as createPreflight, explainFailure, findExistingGovernanceRepo, waitForTemplateContent, canAdoptExisting, archivePathFor, INHERITED_DIRS, cleanSlateEntries, strayRootEntries, PER_PROJECT_TOKENS, setupTokenValues, renderManifest, selectSetupContent, substituteTokens, leftoverTokens, type CreateIo, type ManifestLine } from "../setup/create.js";
 import { runMenu, type MenuContext, type MenuHandlers } from "./menu.js";
+import { askWorkStart } from "./menu-work-start.js";
 import { realTerminalFor } from "./real-tty.js";
 import { vscodeCli } from "./agent-ways.js";
 
@@ -2860,8 +2861,19 @@ export async function runMainMenu(): Promise<number> {
       // second one inside the agent install lost the race on a real walk while the direct
       // `gov work` path happened to survive it. Whoever owns the terminal does the asking.
       // PROJECT context → Work continues THIS project, as the menu line says (a walk, 2026-09-22).
-      return runWorkFlow({ ...workDeps, prompt: io.prompt, print: io.print, ask: io.ask },
-        { ...(ctx.mode === "project" && ctx.project ? { currentProject: ctx.project } : {}), ...pickerSettingsFromPreferences(loadPreferences().prefs), ...agentAskFromPreferences(loadPreferences().prefs) });
+      const flowDeps = { ...workDeps, prompt: io.prompt, print: io.print, ask: io.ask };
+      const current = ctx.mode === "project" && ctx.project ? ctx.project : undefined;
+      // START FROM ISSUES, from the menu too (gadf#479): asked first, Enter keeps what Work always did. Offered only
+      // when the org's work tracker can read issue references — the executor needs nothing else to begin.
+      const home = resolveHomeConfig({});
+      const tracker = typeof home === "number" ? null : pickAdapter(builtInProviders, "workTracker", home.config.adapters.workTracker);
+      if (tracker?.parseItemRef && typeof home !== "number") {
+        const how = await askWorkStart(io, current);
+        if (how.kind === "back") return 0;
+        if (how.kind === "issues") return runStartFromIssues(tracker, home.config, flowDeps, how.naming, [], () => undefined, undefined, true);
+      }
+      return runWorkFlow(flowDeps,
+        { ...(current ? { currentProject: current } : {}), ...pickerSettingsFromPreferences(loadPreferences().prefs), ...agentAskFromPreferences(loadPreferences().prefs) });
     },
     switchOrg: (org) => runAny(["org", "use", org]),
     listOrgs: () => { try { return createNodeRegistryStore().readHomes(); } catch { return []; } },
