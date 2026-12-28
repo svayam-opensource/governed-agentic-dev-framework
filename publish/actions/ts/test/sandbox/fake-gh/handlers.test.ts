@@ -358,3 +358,17 @@ describe("fake gh: it never reaches the network, and every recorded shape has a 
     } finally { sb.clean(); }
   });
 });
+
+describe("fake gh: project list (found by the T03 tour, UNVERIFIED shape)", () => {
+  it("lists the open boards of the owner as gov reads them, and leaves closed ones out", () => {
+    const sb = makeSandbox(seedTour);
+    try {
+      sb.run(["project", "create", "--owner", "acme", "--title", "Second", "--format", "json"]);
+      sb.run(["project", "close", "3", "--owner", "acme"]);
+      const j = parse(sb.run(["project", "list", "--owner", "acme", "--format", "json", "--limit", "1000"]).stdout) as { projects: { number: number; title: string; url: string; closed: boolean }[]; totalCount: number };
+      expect(j.totalCount).to.equal(1);
+      expect(j.projects[0]).to.include({ number: 4, title: "Second", closed: false });
+      expect(j.projects[0]!.url).to.match(/^https:\/\/github\.com\/orgs\/acme\/projects\/4$/);
+    } finally { sb.clean(); }
+  });
+});

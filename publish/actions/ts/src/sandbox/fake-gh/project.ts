@@ -47,6 +47,11 @@ export function projectCmd(c: Ctx): Out {
       if (!title) throw unsupported("project create with no --title");
       return { json: projectJson(c.w.createProject(owner, title)), newline: true };
     }
+    case "list": {
+      // UNVERIFIED shape (not in the first recording; found by the T03 tour): {"projects":[...],"totalCount":n}, open boards only.
+      const open = c.w.projectsOf(owner).filter((p) => !p.closed).sort((a, b) => a.number - b.number);
+      return { json: { projects: open.map(projectJson), totalCount: open.length }, newline: true };
+    }
     case "close": {
       const n = Number(c.a.positional[2]);
       mustProject(c, owner, n);
