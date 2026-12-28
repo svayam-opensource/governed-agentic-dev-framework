@@ -127,6 +127,23 @@ export function createMemoryWorkTracker(seed: MemoryWorkTrackerSeed = {}): Memor
       return ok({ url });
     },
     async addToProject(p, i) { return addToProject(p, i); },
+    parseItemRef(text, defaultOwner) {
+      // memory://owner/repo/issues/n, owner/repo#n, repo#n — the same shapes as GitHub's, on memory addresses.
+      const t = text.trim();
+      const m = /^memory:\/\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+)$/.exec(t) ?? /^(?:([^/\s#]+)\/)?([^/\s#]+)#(\d+)$/.exec(t);
+      const owner = m?.[1] ?? defaultOwner;
+      if (!m || !owner || Number(m[3]) < 1) return null;
+      return { ref: { url: `memory://${owner}/${m[2]}/issues/${Number(m[3])}` }, short: `${m[2]}#${Number(m[3])}` };
+    },
+    async codeReposOf(i) {
+      if (!items.has(i.url)) return noItem(i);
+      const m = /^memory:\/\/([^/]+)\/([^/]+)\/issues\/\d+$/.exec(i.url);
+      return m ? ok([{ owner: m[1]!, name: m[2]! }]) : fail(`${i.url} is not in a repository`);
+    },
+    async projectsOf(i) {
+      if (!items.has(i.url)) return noItem(i);
+      return ok([...projects.values()].filter((pr) => !pr.closed && pr.items.has(i.url)).map((pr) => ({ owner: pr.ref.owner, number: pr.ref.number })));
+    },
     async removeFromProject(p, i) {
       const pr = projects.get(pkey(p));
       if (!pr) return noProject(p);

@@ -29,6 +29,9 @@ export interface ProjectRef { readonly owner: string; readonly number: number }
 /** A work item, by its address on the tracker (on GitHub: the issue URL). */
 export interface ItemRef { readonly url: string }
 
+/** An item reference as a person typed it, read by the tracker that owns it ({@link WorkTrackerPort.parseItemRef}). */
+export interface ParsedItemRef { readonly ref: ItemRef; readonly short: string }
+
 /** Where an item stands on a project — the board's Status. */
 export type WorkState = "todo" | "in-progress" | "done";
 export const WORK_STATES: readonly WorkState[] = ["todo", "in-progress", "done"];
@@ -131,6 +134,25 @@ export interface WorkTrackerPort {
    * so an item created a moment ago is there. Optional: used to confirm a create landed before retrying it (F68).
    */
   recent?(where: RepoRef, labels: readonly string[]): Promise<Result<Item[]>>;
+  /**
+   * The OPEN projects this item is on — every owner's, not only its repository's: on GitHub an issue's own
+   * `projectItems` omits boards of another organization, so the adapter also reads the issue's add/remove history.
+   * Optional: `gov work <issue-ref>` (gadf#479) needs it to tell route from create; a tracker without it cannot start
+   * work from issues.
+   */
+  projectsOf?(i: ItemRef): Promise<Result<ProjectRef[]>>;
+  /**
+   * Read what a person typed as an item reference, in this tracker's own forms (GitHub: an issue URL,
+   * `owner/repo#n`, `repo#n`; Jira would read `PAY-123`). `short` is how gov shows it and names a project after it
+   * (`api#12`, `PAY-123`). Null when the text is not one of this tracker's references. Synchronous and offline: it
+   * only reads the text. Optional, as {@link projectsOf} (gadf#479).
+   */
+  parseItemRef?(text: string, defaultOwner: string): ParsedItemRef | null;
+  /**
+   * The code repositories work on this item happens in. GitHub: the issue's own repository. A tracker whose items
+   * live outside code (Jira, ServiceNow) maps them here from its configuration. Optional, as {@link projectsOf}.
+   */
+  codeReposOf?(i: ItemRef): Promise<Result<RepoRef[]>>;
   createProject(owner: string, title: string): Promise<Result<ProjectRef>>;
   /** Close it; with `pointer` (where the work went), the project's description says so first. */
   closeProject(p: ProjectRef, pointer?: string): Promise<Result<void>>;

@@ -24,6 +24,7 @@ import {
   type ProjectRef, type WorkState, type WorkTrackerPort,
 } from "../../ports/work-tracker.js";
 import { defaultGhRun, ghCall, ghFailure, ghJson, type GhReply, type GhRun } from "./gh.js";
+import { githubRepoOf, parseGithubItemRef } from "./item-ref.js";
 
 const ITEMS_OF_ISSUE = `query($url: URI!) {
   resource(url: $url) {
@@ -40,6 +41,44 @@ fragment item on ProjectV2Item {
     field(name: "Status") { __typename ... on ProjectV2SingleSelectField { id options { id name } } }
   }
 }`;
+
+/**
+ * The projects an issue or pull request is on (gadf#479). `projectItems` alone is not enough: GitHub leaves out
+ * boards owned by ANOTHER owner than the repository's (an svayam-opensource issue on a Svayamtech board is
+ * missing), so the add/remove history — which does carry them — is replayed beside it.
+ */
+const PROJECTS_OF_ITEM = `query($url: URI!) {
+  resource(url: $url) {
+    __typename
+    ... on Issue { projectItems(first: 50) { nodes { project { ...p } } } timelineItems(last: 100, itemTypes: [ADDED_TO_PROJECT_V2_EVENT, REMOVED_FROM_PROJECT_V2_EVENT]) { nodes { ...ev } } }
+    ... on PullRequest { projectItems(first: 50) { nodes { project { ...p } } } timelineItems(last: 100, itemTypes: [ADDED_TO_PROJECT_V2_EVENT, REMOVED_FROM_PROJECT_V2_EVENT]) { nodes { ...ev } } }
+  }
+}
+fragment p on ProjectV2 { number closed owner { ... on Organization { login } ... on User { login } } }
+fragment ev on IssueTimelineItems {
+  __typename
+  ... on AddedToProjectV2Event { project { ...p } }
+  ... on RemovedFromProjectV2Event { project { ...p } }
+}`;
+
+interface ProjectNode { readonly number?: number; readonly closed?: boolean; readonly owner?: { readonly login?: string } | null }
+
+/** Membership from both sources: the item's own list, then the history replayed in order (add sets, remove clears). */
+export function projectsFromReply(resource: {
+  readonly projectItems?: { readonly nodes?: readonly ({ readonly project?: ProjectNode | null } | null)[] };
+  readonly timelineItems?: { readonly nodes?: readonly ({ readonly __typename?: string; readonly project?: ProjectNode | null } | null)[] };
+}): ProjectRef[] {
+  const on = new Map<string, { ref: ProjectRef; closed: boolean }>();
+  const key = (n: ProjectNode): string | null => (n.number && n.owner?.login ? `${n.owner.login.toLowerCase()}#${n.number}` : null);
+  const put = (n: ProjectNode): void => { const k = key(n); if (k) on.set(k, { ref: { owner: n.owner!.login!, number: n.number! }, closed: n.closed === true }); };
+  for (const e of resource.timelineItems?.nodes ?? []) {
+    if (!e?.project) continue;
+    if (e.__typename === "AddedToProjectV2Event") put(e.project);
+    else if (e.__typename === "RemovedFromProjectV2Event") { const k = key(e.project); if (k) on.delete(k); }
+  }
+  for (const n of resource.projectItems?.nodes ?? []) if (n?.project) put(n.project);   // authoritative where it reaches
+  return [...on.values()].filter((v) => !v.closed).map((v) => v.ref);
+}
 
 const SET_MUTATION = `mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
   updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) {
@@ -290,6 +329,22 @@ export function createGithubWorkTracker(deps: GithubWorkTrackerDeps = {}): WorkT
     async item(i) {
       const j = ghJson<GhIssue>(gh, ["issue", "view", i.url, "--json", "url,title,body,state,labels,assignees"], `reading ${i.url}`);
       return j.ok ? ok(toItem(j.value, i.url)) : j;
+    },
+
+    parseItemRef: parseGithubItemRef,
+
+    async codeReposOf(i) {
+      const r = githubRepoOf(i);
+      return r ? ok([r]) : fail(`${i.url} is not a GitHub issue or pull request URL`);
+    },
+
+    async projectsOf(i) {
+      type Reply = { data?: { resource?: Parameters<typeof projectsFromReply>[0] & { __typename?: string } | null } };
+      const j = ghJson<Reply>(gh, ["api", "graphql", "-f", `query=${PROJECTS_OF_ITEM}`, "-f", `url=${i.url}`], `reading the projects ${i.url} is on`);
+      if (!j.ok) return j;
+      const r = j.value.data?.resource;
+      if (!r || (r.__typename !== "Issue" && r.__typename !== "PullRequest")) return fail(`${i.url} is not an issue or pull request this token can read`);
+      return ok(projectsFromReply(r));
     },
 
     async create(where, item, onto = []) {
