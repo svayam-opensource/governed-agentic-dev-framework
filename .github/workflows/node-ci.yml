@@ -106,7 +106,9 @@ jobs:
   gov-work:
     name: gov-work (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # GitHub counts the time a hosted job waits for a machine towards this limit. The macOS pool is
+    # often busy, so macOS gets 45 minutes; the tests themselves take ~6 (gadf#488).
+    timeout-minutes: ${{ matrix.timeout || 15 }}
     strategy:
       # fail-fast OFF: when Windows breaks we want to know whether macOS did too. A cancelled sibling
       # tells us nothing, and "unknown" is the state this matrix exists to remove.
@@ -114,7 +116,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, label: linux, lint: true }
-          - { os: macos-latest, label: macos, lint: false }
+          - { os: macos-latest, label: macos, lint: false, timeout: 45 }
           - { os: windows-latest, label: windows, lint: false }
     defaults:
       run:
@@ -174,13 +176,14 @@ jobs:
   bootstrap:
     name: bootstrap installer (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # macOS waits for a hosted machine within this limit; see gov-work above (gadf#488).
+    timeout-minutes: ${{ matrix.timeout || 15 }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, label: linux }
-          - { os: macos-latest, label: macos }
+          - { os: macos-latest, label: macos, timeout: 45 }
           - { os: windows-latest, label: windows }
     steps:
       - uses: actions/checkout@v4
