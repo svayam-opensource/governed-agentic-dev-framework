@@ -66,6 +66,11 @@ drive "$(conv <<'C'
 # before anything else asks through it, which is the whole difference from 62.
 > Choose:
 < 1
+# gadf#479: Work asks first — a project, or start from issues. Enter is "start or continue a project", the path
+# this scenario is about; it is one more question through the same reader, which is the point of #213.
+> How do you want to start\?
+> Choose \[1\]:
+<
 > Choose:
 < 1
 # EVERY APPROVED AGENT, INSTALLED OR NOT (2026-10-08): the picker lists it, Enter or 1 picks it, and an
