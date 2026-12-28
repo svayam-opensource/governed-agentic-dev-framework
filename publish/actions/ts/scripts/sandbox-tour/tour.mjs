@@ -130,6 +130,28 @@ const steps = [
   }],
   ["gov merge", () => gov(["merge", issueUrl], work())],
   ["gov close", () => gov(["close", issueUrl], work())],
+  // The approval phase: what `gov sandbox approve` will do. The Check Owner approves, a person merges the pull request.
+  ["Check Owner approves, a person merges PR #3", () => {
+    const r = w.repo("acme", "gov_repo");
+    const pr = r.prs.find((x) => x.number === 3);
+    if (!pr) return { status: 1, stdout: "", stderr: "no PR #3 in the fake's state\n" };
+    const sha = git(bare, "rev-parse", pr.head).trim();
+    const tmp = path.join(T, "merge-work");
+    git(T, "clone", "-q", fwd(bare), tmp);
+    const has = git(tmp, "branch", "-r").includes(`origin/${pr.base}`);
+    if (has) git(tmp, "checkout", "-q", "-B", pr.base, `origin/${pr.base}`); else git(tmp, "checkout", "-q", "-B", pr.base, "origin/main");
+    git(tmp, "merge", "-q", "--no-ff", "-m", `Merge pull request #3 from ${pr.head}`, `origin/${pr.head}`);
+    git(tmp, "push", "-q", "origin", pr.base);
+    w.updateRepo("acme", "gov_repo", (repo) => {
+      const p3 = repo.prs.find((x) => x.number === 3);
+      p3.headSha = sha;
+      p3.reviews.push({ id: 1, user: "acme-checker", state: "APPROVED", commit: sha, submittedAt: new Date().toISOString(), body: "" });
+      p3.state = "MERGED"; p3.mergedAt = new Date().toISOString();
+      return null;
+    });
+    return { status: 0, stdout: `approved by acme-checker at ${sha.slice(0, 7)}, merged into ${pr.base}\n`, stderr: "" };
+  }],
+  ["gov close (again: archive the branch)", () => gov(["close", issueUrl], work())],
 ];
 let ok = true;
 const only = process.argv.includes("--only") ? Number(process.argv[process.argv.indexOf("--only") + 1]) : null;

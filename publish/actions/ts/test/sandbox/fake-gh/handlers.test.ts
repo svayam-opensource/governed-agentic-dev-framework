@@ -372,3 +372,27 @@ describe("fake gh: project list (found by the T03 tour, UNVERIFIED shape)", () =
     } finally { sb.clean(); }
   });
 });
+
+describe("fake gh read by gov's REAL GitHub adapter (the approval phase, T03)", () => {
+  it("approvalOf: no review, then approved but not merged, then merged (the three answers gov gives)", async () => {
+    const { createGithubVcs } = await import("../../../src/adapters/github/vcs.js");
+    const { approvalOf } = await import("../../../src/intent/approval.js");
+    const sb = makeSandbox(seedTour);
+    try {
+      sb.run(golden((a) => a[0] === "pr" && a[1] === "create", "pr create").argv);
+      const vcs = createGithubVcs({ gh: (args) => { const r = sb.run([...args]); return { status: r.code, stdout: r.stdout, stderr: r.stderr }; } });
+      const ref = { repo: { owner: "acme", name: "gov_repo" }, number: 3 };
+      const a1 = await approvalOf(vcs, ref);
+      expect(a1.ok && a1.value.approved).to.equal(false);
+      expect(a1.ok && (a1.value as { reason: string }).reason).to.match(/no approving review from a person/);
+      sb.w.updateRepo("acme", "gov_repo", (r) => { r.prs[0]!.reviews.push({ id: 1, user: "acme-checker", state: "APPROVED", commit: "a".repeat(40), submittedAt: "2026-01-01T00:00:09Z", body: "" }); return null; });
+      const a2 = await approvalOf(vcs, ref);
+      expect(a2.ok && (a2.value as { reason: string }).reason).to.match(/approved but not merged/);
+      sb.w.updateRepo("acme", "gov_repo", (r) => { r.prs[0]!.state = "MERGED"; r.prs[0]!.mergedAt = "2026-01-01T00:00:10Z"; return null; });
+      const a3 = await approvalOf(vcs, ref);
+      expect(a3.ok && a3.value).to.deep.include({ approved: true, by: "acme-checker" });
+      const list = await vcs.changeRequests({ owner: "acme", name: "gov_repo" }, { state: "merged" });
+      expect(list.ok && list.value.map((c) => c.ref.number)).to.deep.equal([3]);
+    } finally { sb.clean(); }
+  });
+});
