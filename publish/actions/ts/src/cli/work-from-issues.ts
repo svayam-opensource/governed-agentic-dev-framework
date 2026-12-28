@@ -27,7 +27,7 @@ import type { FoundItem, FoundItems, ItemRef, ParsedItemRef, ProjectRef, WorkTra
 import type { RepoRef } from "../ports/vcs.js";
 import type { ProjectOutcome, ProjectRequest } from "../project/create.js";
 import {
-  MAX_GROUP, deriveProjectName, describePlan, parseIssueList, parsePickSelection, planStart,
+  MAX_GROUP, STARTED_FROM_ISSUES_LABEL, deriveProjectName, describePlan, parseIssueList, parsePickSelection, planStart,
   type IssueFacts, type StartPlan,
 } from "../project/start-from-issues.js";
 
@@ -285,6 +285,8 @@ export async function startFromIssues(d: StartFromIssuesDeps, o: StartFromIssues
     name: create.name,
     repos: create.repos.map((r: RepoRef) => `${r.owner}/${r.name}`),
     existingItems: create.issues.map((i) => ({ ref: i, repo: repoOfIssue.get(i.url) ?? null })),
+    // So `gov merge` offers the close when the last of these issues lands (slice 4, D1·7).
+    anchorLabels: [STARTED_FROM_ISSUES_LABEL],
   });
   for (const l of made.lines) d.print(l);
   if (!made.ok) return 1;

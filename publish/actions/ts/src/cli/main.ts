@@ -14,6 +14,7 @@ import { repoNameFromUrl } from "../lifecycle/repo.js";
 import { placeDir } from "./place-dir.js";
 import { projectCommand } from "./project-verb.js";
 import { startFromIssues, workPositional } from "./work-from-issues.js";
+import { offerClose } from "./offer-close.js";
 import { looksLikeIssueRefs } from "../project/start-from-issues.js";
 import { createGovProject } from "../project/create.js";
 import { boardListsAnchor } from "../project/board-wait.js";
@@ -3769,7 +3770,21 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
     const rest = result.perform;
     return rest().then(print, (e: unknown) => print({ code: 1, lines: [`gov ${parsed.command}: ${(e as Error)?.message ?? String(e)}`] }));
   }
-  return print(result);
+  const code = print(result);
+  // `gov merge` landed a task: a project started from issues is offered its close when its work is done
+  // (gadf#479 slice 4). The router may not ask; this layer may. The merge's own exit code stands unless close ran.
+  if (result.followUp?.kind === "offer-close" && code === 0) {
+    const board = { owner: config.githubOrg, number: result.followUp.boardNumber };
+    return offerClose({
+      tracker: pickAdapter(builtInProviders, "workTracker", config.adapters.workTracker),
+      anchor: () => ctx.anchor.find({ owner: board.owner, ownerField: "organization", number: board.number }, config.workspaceRepo),
+      interactive: process.stdin.isTTY === true,
+      prompt: async (q) => readlineSyncQuestion(q),
+      print: (l) => process.stdout.write(`${l}\n`),
+      runClose: async () => main(["close"], now),
+    }, board).then((closed) => closed ?? code, () => code);
+  }
+  return code;
 }
 
 /** `gov self-update` — plan, show, ask, install with the npm beside this gov's own Node, then say what comes next. */

@@ -7,7 +7,7 @@
  */
 import { expect } from "chai";
 import { startFromIssues, workPositional, type StartFromIssuesDeps } from "../../src/cli/work-from-issues.js";
-import { MAX_GROUP } from "../../src/project/start-from-issues.js";
+import { MAX_GROUP, STARTED_FROM_ISSUES_LABEL } from "../../src/project/start-from-issues.js";
 import { createGovProject, type ProjectEnv } from "../../src/project/create.js";
 import { createMemoryWorkTracker, type MemoryWorkTracker } from "../../src/adapters/memory/work-tracker.js";
 import { createMemoryVcs } from "../../src/adapters/memory/vcs.js";
@@ -87,6 +87,14 @@ describe("gov work <issue-ref> — executor (gadf#479)", () => {
     const created = nums.find((n) => n !== 8 && n !== 14)!;
     expect(w.calls).to.deep.equal([`open #${created} seed`, `task /work/PRJ-${created} 1`, `open #${created} launch`]);
     expect(w.out.join("\n")).to.contain("Project: api-1-fix-login");
+  });
+
+  it("the new project's anchor carries the from-issues label, so gov merge can offer the close (slice 4)", async () => {
+    const w = world();
+    await issue(w, "Fix login");
+    await startFromIssues(w.deps, { refs: "api#1", interactive: false, yes: true });
+    const all = await w.tracker.search({ labels: [STARTED_FROM_ISSUES_LABEL] });
+    expect(all.ok && all.value.map((i) => i.title)).to.deep.equal(["api-1-fix-login: project scope & anchor"]);
   });
 
   it("the issue stands in for its repository — no placeholder 'work in api' item is created", async () => {

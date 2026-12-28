@@ -176,6 +176,12 @@ export function describePlan(plan: StartPlan, short: (i: ItemRef) => string = (i
   ];
 }
 
+/**
+ * The label on the anchor of a project gov created for issues (gadf#479 slice 4). It is how `gov merge` knows to
+ * offer the close once the last of them is done — an ordinary project is closed when its owners say, never prompted.
+ */
+export const STARTED_FROM_ISSUES_LABEL = "from-issues";
+
 // ── Naming a group by other means (gadf#479 slice 3) ───────────────────────────────────────────────────────────
 
 /**
