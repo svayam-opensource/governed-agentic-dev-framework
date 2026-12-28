@@ -21,7 +21,7 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 
 **[Your commands](#your-commands)**
 
-- [gov work](#gov-work) — start or continue a project, and open your agent in it
+- [gov work](#gov-work) — start or continue a project, and open your agent in it — or start straight from issues
 - [gov org](#gov-org) — the governance workspaces on this machine, and which one is active
 - [gov doctor](#gov-doctor) — check this machine: git, gh, the workspace, the active org, versions, and the set-up trail
 - [gov setup](#gov-setup) — set this machine up for an organization — the first `gov` run does this for you
@@ -88,10 +88,10 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 
 ### gov work
 
-start or continue a project, and open your agent in it
+start or continue a project, and open your agent in it — or start straight from issues
 
 ```text
-gov work [<project-id>] [--project <pattern>] [--agent <id>] [--seed] [--print-prompt] [--no-launch]
+gov work [<project-id> | <issue-ref>[,<issue-ref>…] | --issues <query> | --parent <issue-ref> | --pick] [--project <pattern>] [--agent <id>] [--seed] [--name <name>] [--yes] [--print-prompt] [--no-launch]
 ```
 
 **Where.** anywhere. Inside a project, it continues THAT project
@@ -101,6 +101,7 @@ gov work [<project-id>] [--project <pattern>] [--agent <id>] [--seed] [--print-p
 | argument | what it is |
 | --- | --- |
 | `<project-id>` | a project to open, e.g. PRJ-43-billing. Without one, gov asks |
+| `<issue-ref>` | start from issues: a URL, owner/repo#n or repo#n, comma-separated. If one open project holds them all, gov starts a task there; otherwise it creates a project for them, after you confirm — moving any of them off the project boards they were on |
 
 **Flags**
 
@@ -109,6 +110,11 @@ gov work [<project-id>] [--project <pattern>] [--agent <id>] [--seed] [--print-p
 | `--project <pattern>` | match a project by a regular expression instead of picking from a list |
 | `--agent <id>` | the agent to launch, without asking (`gov agent list` shows what your org approves). Without it, gov lists every approved agent — installed or not — when your org approves more than one, and Enter takes the one you used last time on the project, else the org default |
 | `--seed` | allow STARTING a project nobody has started yet — org-visible, so never implied |
+| `--issues <query>` | start from the open issues a query finds, written in your work tracker's own search language (on GitHub: `label:bug milestone:"v3"` — a milestone is named this way). Scoped to your organization unless the query names a repo or org. gov lists what it found and asks before starting; at most 30 issues |
+| `--parent <issue-ref>` | start from an issue's open sub-issues (a Jira epic's issues, on Jira). The project is named after the parent; closed sub-issues are left out and counted |
+| `--pick` | choose from your open assigned issues, most recently updated first: type numbers, ranges (1,3-5) or all. Needs a terminal |
+| `--name <name>` | with issues: the new project's name (default: from the first issue, e.g. api-12-fix-login, or from the parent with --parent) |
+| `--yes` | with issues: answer gov's questions yes — create the project, or start on the issues a query or parent found — for scripts; without a terminal those need it |
 | `--print-prompt` | print the session-start prompt and stop: changes nothing, launches nothing |
 | `--no-launch` | set the project up on this machine (start or join it, as without the flag) and stop at "ready": no agent, editor or shell is started. For scripts and CI |
 
@@ -118,6 +124,11 @@ gov work [<project-id>] [--project <pattern>] [--agent <id>] [--seed] [--print-p
 gov work
 gov work --project=billing
 gov work --project=PRJ-43-billing --agent=claude --print-prompt
+gov work api#12,api#13
+gov work https://github.com/acme/api/issues/12 --name login-fixes --yes
+gov work --issues 'repo:acme/api label:bug milestone:"v3"'
+gov work --parent api#50
+gov work --pick
 ```
 
 **Changes.** clones the project's repos if they are not here, puts each on the project branch, writes the agent harness and the governance snapshot into the project folder, and launches your agent. When your organization approves more than one agent it first lists them all — choosing one that is not installed offers to install it — and Enter takes the agent you used last time on this project, else the organization's default (always the org default for a project you are starting from scratch, or when last time's agent is no longer approved or installed). With exactly one approved and installed, gov opens it and says so in one line. gov remembers your choice per project, on this machine only. `gov preferences set work.agent.ask never` opens the default without asking; with no terminal gov never asks, and says which agent it used. An agent stopped by its account (a trial ended, a quota used up, a rejected key) is named as such, and the list comes back without it
@@ -127,10 +138,10 @@ gov work --project=PRJ-43-billing --agent=claude --print-prompt
 | code | means |
 | --- | --- |
 | `0` | done |
-| `1` | failed — nothing half-applied that gov could undo; you have no write access to the project's board |
-| `2` | usage: a missing or wrong argument |
+| `1` | failed — nothing half-applied that gov could undo; you have no write access to the project's board (with issues: to a board they are on — its owners are named); or no open issues were found |
+| `2` | usage: a missing or wrong argument; with issues: more than 30 found (narrow the query), or a question that needs --yes without a terminal |
 
-**See also.** [gov seed](#gov-seed) · [gov join](#gov-join) · [gov agent](#gov-agent) · [gov preferences](#gov-preferences)
+**See also.** [gov seed](#gov-seed) · [gov join](#gov-join) · [gov task](#gov-task) · [gov project](#gov-project) · [gov agent](#gov-agent) · [gov preferences](#gov-preferences)
 
 ### gov org
 
@@ -1145,7 +1156,7 @@ gov merge https://github.com/acme/app/issues/42
 gov merge BRNCH-43-billing.ISSUE-42
 ```
 
-**Changes.** merges the sub-branch into the project branch in every repo that has it, pushes, deletes the sub-branch, closes the issue and sets its board Status to Done. It prints `board: #<n> Status → Done`, or `board: Status not set — <why> (#<n>: <detail>)`; a board that cannot be updated never fails the merge. Refuses first, changing nothing, if any repo holds uncommitted changes, and names up to five of the files; the agent instruction files gov itself writes into each clone never count.
+**Changes.** merges the sub-branch into the project branch in every repo that has it, pushes, deletes the sub-branch, closes the issue and sets its board Status to Done. It prints `board: #<n> Status → Done`, or `board: Status not set — <why> (#<n>: <detail>)`; a board that cannot be updated never fails the merge. Refuses first, changing nothing, if any repo holds uncommitted changes, and names up to five of the files; the agent instruction files gov itself writes into each clone never count. In a project `gov work` created for issues (its anchor carries the `from-issues` label), when the last of them is closed gov offers to close the project — `Close the project now? [Y/n]`, then `gov close` with its own checks. Without a terminal it only says so; it never closes unasked.
 
 **Exit codes**
 
