@@ -20,10 +20,12 @@ import { fail, ok, type Result } from "../../ports/result.js";
 import type { RepoRef } from "../../ports/vcs.js";
 import {
   STATE_NAMES, linkMarker, statusAsResult, stateOfStatus,
-  type BoardCloseResult, type BoardStatusResult, type BoardWriter, type Item, type ItemRef, type LinkKind,
+  type BoardCloseResult, type BoardStatusResult, type BoardWriter, type FoundItems, type Item, type ItemRef, type LinkKind,
   type ProjectRef, type WorkState, type WorkTrackerPort,
 } from "../../ports/work-tracker.js";
 import { defaultGhRun, ghCall, ghFailure, ghJson, type GhReply, type GhRun } from "./gh.js";
+import { githubRepoOf, parseGithubItemRef } from "./item-ref.js";
+import { GITHUB_PAGE_MAX, SEARCH_ISSUES, SUB_ISSUES, foundFromReply, scopeGithubQuery } from "./find.js";
 
 const ITEMS_OF_ISSUE = `query($url: URI!) {
   resource(url: $url) {
@@ -40,6 +42,44 @@ fragment item on ProjectV2Item {
     field(name: "Status") { __typename ... on ProjectV2SingleSelectField { id options { id name } } }
   }
 }`;
+
+/**
+ * The projects an issue or pull request is on (gadf#479). `projectItems` alone is not enough: GitHub leaves out
+ * boards owned by ANOTHER owner than the repository's (an svayam-opensource issue on a Svayamtech board is
+ * missing), so the add/remove history — which does carry them — is replayed beside it.
+ */
+const PROJECTS_OF_ITEM = `query($url: URI!) {
+  resource(url: $url) {
+    __typename
+    ... on Issue { projectItems(first: 50) { nodes { project { ...p } } } timelineItems(last: 100, itemTypes: [ADDED_TO_PROJECT_V2_EVENT, REMOVED_FROM_PROJECT_V2_EVENT]) { nodes { ...ev } } }
+    ... on PullRequest { projectItems(first: 50) { nodes { project { ...p } } } timelineItems(last: 100, itemTypes: [ADDED_TO_PROJECT_V2_EVENT, REMOVED_FROM_PROJECT_V2_EVENT]) { nodes { ...ev } } }
+  }
+}
+fragment p on ProjectV2 { number closed owner { ... on Organization { login } ... on User { login } } }
+fragment ev on IssueTimelineItems {
+  __typename
+  ... on AddedToProjectV2Event { project { ...p } }
+  ... on RemovedFromProjectV2Event { project { ...p } }
+}`;
+
+interface ProjectNode { readonly number?: number; readonly closed?: boolean; readonly owner?: { readonly login?: string } | null }
+
+/** Membership from both sources: the item's own list, then the history replayed in order (add sets, remove clears). */
+export function projectsFromReply(resource: {
+  readonly projectItems?: { readonly nodes?: readonly ({ readonly project?: ProjectNode | null } | null)[] };
+  readonly timelineItems?: { readonly nodes?: readonly ({ readonly __typename?: string; readonly project?: ProjectNode | null } | null)[] };
+}): ProjectRef[] {
+  const on = new Map<string, { ref: ProjectRef; closed: boolean }>();
+  const key = (n: ProjectNode): string | null => (n.number && n.owner?.login ? `${n.owner.login.toLowerCase()}#${n.number}` : null);
+  const put = (n: ProjectNode): void => { const k = key(n); if (k) on.set(k, { ref: { owner: n.owner!.login!, number: n.number! }, closed: n.closed === true }); };
+  for (const e of resource.timelineItems?.nodes ?? []) {
+    if (!e?.project) continue;
+    if (e.__typename === "AddedToProjectV2Event") put(e.project);
+    else if (e.__typename === "RemovedFromProjectV2Event") { const k = key(e.project); if (k) on.delete(k); }
+  }
+  for (const n of resource.projectItems?.nodes ?? []) if (n?.project) put(n.project);   // authoritative where it reaches
+  return [...on.values()].filter((v) => !v.closed).map((v) => v.ref);
+}
 
 const SET_MUTATION = `mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
   updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) {
@@ -247,6 +287,17 @@ export function createGithubWorkTracker(deps: GithubWorkTrackerDeps = {}): WorkT
     return ghFailure(r, `closing ${i.url}`);
   };
 
+  /** GitHub search for issues (gadf#479 slice 3): the person's query, scoped by {@link scopeGithubQuery}, one page. */
+  const findItems = (query: string, defaultOwner: string, limit: number): Result<FoundItems> => {
+    type Reply = { data?: { search?: { issueCount?: number; nodes?: Parameters<typeof foundFromReply>[0] } } };
+    const q = scopeGithubQuery(query, defaultOwner);
+    const n = Math.max(1, Math.min(limit, GITHUB_PAGE_MAX));
+    const j = ghJson<Reply>(gh, ["api", "graphql", "-f", `query=${SEARCH_ISSUES}`, "-f", `q=${q}`, "-F", `n=${n}`], `searching issues (${q})`);
+    if (!j.ok) return j;
+    const s = j.value.data?.search;
+    return s ? ok(foundFromReply(s.nodes, s.issueCount)) : fail(`searching issues (${q}): GitHub's answer had no results`);
+  };
+
   const linkByMarker = (on: ItemRef, a: ItemRef, kind: LinkKind, b: ItemRef, note = ""): Result<{ via: "marker" }> => {
     const say = { blocks: `Blocked by ${a.url}.`, relates: `Related to ${b.url}.`, "moved-to": `Moved to ${b.url}.` }[kind];
     const c = comment(on, `${say}${note}\n\n${linkMarker(a, kind, b)}`);
@@ -291,6 +342,36 @@ export function createGithubWorkTracker(deps: GithubWorkTrackerDeps = {}): WorkT
       const j = ghJson<GhIssue>(gh, ["issue", "view", i.url, "--json", "url,title,body,state,labels,assignees"], `reading ${i.url}`);
       return j.ok ? ok(toItem(j.value, i.url)) : j;
     },
+
+    parseItemRef: parseGithubItemRef,
+
+    async codeReposOf(i) {
+      const r = githubRepoOf(i);
+      return r ? ok([r]) : fail(`${i.url} is not a GitHub issue or pull request URL`);
+    },
+
+    async projectsOf(i) {
+      type Reply = { data?: { resource?: Parameters<typeof projectsFromReply>[0] & { __typename?: string } | null } };
+      const j = ghJson<Reply>(gh, ["api", "graphql", "-f", `query=${PROJECTS_OF_ITEM}`, "-f", `url=${i.url}`], `reading the projects ${i.url} is on`);
+      if (!j.ok) return j;
+      const r = j.value.data?.resource;
+      if (!r || (r.__typename !== "Issue" && r.__typename !== "PullRequest")) return fail(`${i.url} is not an issue or pull request this token can read`);
+      return ok(projectsFromReply(r));
+    },
+
+    async findItems(query, defaultOwner, limit) { return findItems(query, defaultOwner, limit); },
+
+    async childrenOf(i, limit) {
+      type Reply = { data?: { resource?: { __typename?: string; subIssues?: { totalCount?: number; nodes?: Parameters<typeof foundFromReply>[0] } } | null } };
+      const n = Math.max(1, Math.min(limit, GITHUB_PAGE_MAX));
+      const j = ghJson<Reply>(gh, ["api", "graphql", "-f", `query=${SUB_ISSUES}`, "-f", `url=${i.url}`, "-F", `n=${n}`], `reading the sub-issues of ${i.url}`);
+      if (!j.ok) return j;
+      const r = j.value.data?.resource;
+      if (!r || r.__typename !== "Issue") return fail(`${i.url} is not an issue this token can read`);
+      return ok(foundFromReply(r.subIssues?.nodes, r.subIssues?.totalCount));
+    },
+
+    async assignedToMe(defaultOwner, limit) { return findItems("assignee:@me sort:updated-desc", defaultOwner, limit); },
 
     async create(where, item, onto = []) {
       if (!item.assignee?.trim()) return fail("an item needs an assignee — gov never creates an unassigned one");

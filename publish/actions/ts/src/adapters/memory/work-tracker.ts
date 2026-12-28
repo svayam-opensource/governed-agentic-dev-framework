@@ -12,7 +12,7 @@
 import { fail, ok, type Result } from "../../ports/result.js";
 import {
   linkMarker, statusAsResult,
-  type BoardCloseResult, type BoardStatusResult, type BoardWriter, type Item, type ItemRef, type LinkKind,
+  type BoardCloseResult, type BoardStatusResult, type BoardWriter, type FoundItem, type FoundItems, type Item, type ItemRef, type LinkKind,
   type ProjectRef, type WorkState, type WorkTrackerPort,
 } from "../../ports/work-tracker.js";
 
@@ -29,6 +29,8 @@ export interface MemoryWorkTrackerSeed {
   readonly projects?: readonly MemoryProjectSeed[];
   /** Logins that may be assigned. Absent: anyone. */
   readonly assignable?: readonly string[];
+  /** Who the invoker is — what `assignedToMe` matches. Absent: no one, so nothing is assigned to "me". */
+  readonly me?: string;
 }
 
 export interface MemoryWorkTracker extends WorkTrackerPort {
@@ -42,6 +44,8 @@ export interface MemoryWorkTracker extends WorkTrackerPort {
   refuseNativeBlocks(): void;
   /** The synchronous slice over the same boards. */
   boardWriter(): BoardWriter;
+  /** Make `child` a sub-issue of `parent` — what `childrenOf` reads. */
+  setParent(child: ItemRef, parent: ItemRef): void;
 }
 
 interface MItem { url: string; title: string; body: string; state: "open" | "closed"; labels: string[]; assignees: string[]; comments: string[] }
@@ -56,6 +60,7 @@ export function createMemoryWorkTracker(seed: MemoryWorkTrackerSeed = {}): Memor
   const links: { a: string; kind: LinkKind; b: string }[] = [];
   const counters = new Map<string, number>();
   let blocksRefused = false;
+  const parents = new Map<string, string>();   // child url → parent url, in the order set
 
   const addProject = (s: MemoryProjectSeed): void => {
     projects.set(pkey(s.ref), { ref: { owner: s.ref.owner, number: s.ref.number }, title: s.title, closed: false, description: "", statusField: s.statusField !== false, writable: s.writable !== false, items: new Map() });
@@ -64,6 +69,33 @@ export function createMemoryWorkTracker(seed: MemoryWorkTrackerSeed = {}): Memor
 
   const noProject = (p: ProjectRef) => fail(`no project ${p.owner}#${p.number}`);
   const noItem = (i: ItemRef) => fail(`no item ${i.url}`);
+  /** `memory://owner/repo/issues/n` → `repo#n`, as parseItemRef shows it. */
+  const shortOf = (url: string): string => { const m = /^memory:\/\/[^/]+\/([^/]+)\/issues\/(\d+)$/.exec(url); return m ? `${m[1]}#${m[2]}` : url; };
+  const found = (m: MItem): FoundItem => ({ ref: { url: m.url }, short: shortOf(m.url), title: m.title, state: m.state });
+  const page = (all: readonly MItem[], limit: number): FoundItems => ({ items: all.slice(0, Math.max(0, limit)).map(found), total: all.length });
+  /**
+   * The memory tracker's own little query language — enough to prove the seam, nothing like GitHub's: `label:x`,
+   * `repo:name` or `repo:owner/name`, `is:open` / `is:closed` (default open), and bare words the title contains.
+   * Scoped to `defaultOwner` unless a `repo:owner/name` says otherwise.
+   */
+  const matches = (query: string, defaultOwner: string): MItem[] => {
+    const words = query.trim().split(/\s+/).filter(Boolean);
+    let state: "open" | "closed" = "open";
+    const labels: string[] = [], text: string[] = [];
+    let repo: string | null = null;
+    for (const w of words) {
+      const kv = /^(label|repo|is):(.+)$/.exec(w);
+      if (!kv) { text.push(w.toLowerCase()); continue; }
+      if (kv[1] === "label") labels.push(kv[2]!);
+      else if (kv[1] === "repo") repo = kv[2]!.includes("/") ? kv[2]! : `${defaultOwner}/${kv[2]}`;
+      else if (kv[2] === "open" || kv[2] === "closed") state = kv[2];
+    }
+    const scope = repo ? `memory://${repo}/` : `memory://${defaultOwner}/`;
+    return [...items.values()]
+      .filter((m) => m.url.startsWith(scope) && m.state === state)
+      .filter((m) => labels.every((l) => m.labels.includes(l)))
+      .filter((m) => text.every((t) => m.title.toLowerCase().includes(t)));
+  };
   const view = (m: MItem): Item => ({ ref: { url: m.url }, title: m.title, body: m.body, state: m.state, labels: [...m.labels], assignees: [...m.assignees] });
 
   const setState = (p: ProjectRef, url: string, s: WorkState): BoardStatusResult => {
@@ -127,6 +159,34 @@ export function createMemoryWorkTracker(seed: MemoryWorkTrackerSeed = {}): Memor
       return ok({ url });
     },
     async addToProject(p, i) { return addToProject(p, i); },
+    parseItemRef(text, defaultOwner) {
+      // memory://owner/repo/issues/n, owner/repo#n, repo#n — the same shapes as GitHub's, on memory addresses.
+      const t = text.trim();
+      const m = /^memory:\/\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+)$/.exec(t) ?? /^(?:([^/\s#]+)\/)?([^/\s#]+)#(\d+)$/.exec(t);
+      const owner = m?.[1] ?? defaultOwner;
+      if (!m || !owner || Number(m[3]) < 1) return null;
+      return { ref: { url: `memory://${owner}/${m[2]}/issues/${Number(m[3])}` }, short: `${m[2]}#${Number(m[3])}` };
+    },
+    async codeReposOf(i) {
+      if (!items.has(i.url)) return noItem(i);
+      const m = /^memory:\/\/([^/]+)\/([^/]+)\/issues\/\d+$/.exec(i.url);
+      return m ? ok([{ owner: m[1]!, name: m[2]! }]) : fail(`${i.url} is not in a repository`);
+    },
+    async projectsOf(i) {
+      if (!items.has(i.url)) return noItem(i);
+      return ok([...projects.values()].filter((pr) => !pr.closed && pr.items.has(i.url)).map((pr) => ({ owner: pr.ref.owner, number: pr.ref.number })));
+    },
+    async findItems(query, defaultOwner, limit) { return ok(page(matches(query, defaultOwner), limit)); },
+    async childrenOf(i, limit) {
+      if (!items.has(i.url)) return noItem(i);
+      return ok(page([...parents].filter(([, p]) => p === i.url).map(([c]) => items.get(c)!).filter(Boolean), limit));
+    },
+    async assignedToMe(defaultOwner, limit) {
+      const me = seed.me;
+      // Newest first, as GitHub's "recently updated" — creation order is the memory tracker's only clock.
+      const mine = me ? [...items.values()].reverse().filter((m) => m.state === "open" && m.url.startsWith(`memory://${defaultOwner}/`) && m.assignees.includes(me)) : [];
+      return ok(page(mine, limit));
+    },
     async removeFromProject(p, i) {
       const pr = projects.get(pkey(p));
       if (!pr) return noProject(p);
@@ -193,5 +253,9 @@ export function createMemoryWorkTracker(seed: MemoryWorkTrackerSeed = {}): Memor
     },
     refuseNativeBlocks() { blocksRefused = true; },
     boardWriter: () => ({ setState, closeProject }),
+    setParent(child, parent) {
+      if (!items.has(child.url) || !items.has(parent.url)) throw new Error(`memory work tracker: no item ${items.has(child.url) ? parent.url : child.url}`);
+      parents.set(child.url, parent.url);
+    },
   };
 }

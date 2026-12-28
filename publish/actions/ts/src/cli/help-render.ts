@@ -168,7 +168,7 @@ export const TOPICS: readonly Topic[] = [
   {
     name: "context", title: "Context: PROJECT, GOVERNED, NONE",
     lines: [
-      "gov behaves differently depending on where you are standing, and says so in its banner.",
+      "gov behaves differently depending on where you are standing. `gov context` says where that is; other commands say so only when it changed (and ask) or something is wrong.",
       "",
       "  PROJECT    inside a project folder — work continues THAT project; task, merge, close apply to it",
       "  GOVERNED   in the org's workspace — org-wide commands (upgrade, knowledge, manage)",
@@ -279,6 +279,7 @@ function distance(a: string, b: string): number {
 /** Everything `gov help <x>` can answer about: a command, a topic, or nothing. */
 export function helpFor(what: string, opts: { short?: boolean } = {}): string[] | null {
   const spec = specOf(what);
-  if (spec) return opts.short ? shortPage(spec) : commandPage(spec);
+  // A command and a topic may share a name (`context`): the command's page, then the topic it explains.
+  if (spec) { const topic = opts.short ? null : topicPage(what); return opts.short ? shortPage(spec) : topic ? [...commandPage(spec), "", ...topic] : commandPage(spec); }
   return topicPage(what);
 }

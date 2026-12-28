@@ -99,6 +99,8 @@ describe("prj-work — route (dispatcher)", () => {
     const r = route(parseArgv(["merge", "https://github.com/Svayamtech/x/issues/9"]) as never, ctx());
     expect(r.code).to.equal(0);
     expect(r.lines[0]).to.match(/Merged .*ISSUE-9 →/);
+    // The router may not ask; it hands the close offer to main (gadf#479 slice 4).
+    expect(r.followUp).to.deep.equal({ kind: "offer-close", boardNumber: 43 });
   });
 
   it("returns usage (exit 2) when a required arg is missing", () => {
