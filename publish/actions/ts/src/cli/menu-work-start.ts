@@ -6,9 +6,14 @@
  * first, with Enter keeping what Work always did:
  *
  *   Work ─► How do you want to start?
- *             1) continue <project> | choose a project   (Enter)  ─► the guided work flow, unchanged
- *             2) start from issue(s)                              ─► Name the issues ─► the same executor as `gov work`
+ *             1) continue <project>   (Enter)            ─► the guided work flow on the project you stand in
+ *                                                           (shown only inside a project)
+ *             2) start or continue a project             ─► the guided work flow's project list
+ *             3) start from issue(s)                     ─► Name the issues ─► the same executor as `gov work`
  *             0) back
+ *
+ * The same choices in the project and the governed context (owner, 2026-12-28: either way you end up in a project).
+ * Outside a project there is nothing to continue, so the list starts at "start or continue a project" (Enter).
  *
  * Pure over an asker and a printer, so it is tested without a terminal. Decision: PRJ-143 decisions.md D1·12.
  */
@@ -18,7 +23,8 @@ import type { StartFromIssuesOpts } from "./work-from-issues.js";
 export type IssueNaming = Pick<StartFromIssuesOpts, "refs" | "query" | "parent" | "pick">;
 
 export type WorkStart =
-  | { readonly kind: "project" }
+  /** The guided work flow; `current` = on the project the person stands in, else its project list. */
+  | { readonly kind: "project"; readonly current: boolean }
   | { readonly kind: "issues"; readonly naming: IssueNaming }
   | { readonly kind: "back" };
 
@@ -41,19 +47,23 @@ const WAYS: readonly { readonly label: string; readonly ask?: string; readonly a
  * answer to a follow-up goes back to the ways.
  */
 export async function askWorkStart(io: WorkStartIo, currentProject?: string): Promise<WorkStart> {
-  const first = currentProject ? `continue ${currentProject}` : "choose a project";
+  const opts: { readonly label: string; readonly pick: () => Promise<WorkStart | null> }[] = [
+    ...(currentProject ? [{ label: `continue ${currentProject}`, pick: async () => ({ kind: "project", current: true }) as const }] : []),
+    { label: currentProject ? "start or continue another project" : "start or continue a project", pick: async () => ({ kind: "project", current: false }) as const },
+    { label: "start from issue(s) — gov opens the project they are on, or creates one", pick: async () => { const n = await askNaming(io); return n ? { kind: "issues", naming: n } as const : null; } },
+  ];
   for (;;) {
     io.print("");
     io.print("  How do you want to start?");
-    io.print(`     1) ${first}   (Enter)`);
-    io.print("     2) start from issue(s) — gov opens the project they are on, or creates one");
+    opts.forEach((o, i) => io.print(`     ${i + 1}) ${o.label}${i === 0 ? "   (Enter)" : ""}`));
     io.print("     0) back");
     const a = (await io.prompt("  Choose [1]: ")).trim().toLowerCase();
-    if (a === "" || a === "1") return { kind: "project" };
     if (a === "0") return { kind: "back" };
-    if (a !== "2" && a !== "i") { io.print("  unknown choice"); continue; }
-    const named = await askNaming(io);
-    if (named) return { kind: "issues", naming: named };
+    // `i` is "issues" whichever number it has in this context.
+    const o = a === "" ? opts[0] : a === "i" ? opts[opts.length - 1] : Number.isInteger(Number(a)) ? opts[Number(a) - 1] : undefined;
+    if (!o) { io.print("  unknown choice"); continue; }
+    const r = await o.pick();
+    if (r) return r;
   }
 }
 

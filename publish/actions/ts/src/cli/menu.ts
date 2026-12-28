@@ -179,8 +179,9 @@ export function formatActionList(ctx: MenuContext): string[] {
     if (a.key === "work") {   // adapt the guided flow to the context
       // NONE with orgs REGISTERED is not "set up first" — the fix is choosing one (a walk, 2026-09-22).
       const switchFirst = ctx.mode === "none" && (ctx.workspaceCount ?? 0) > 0;
-      // "…or start from issues" (gadf#479): the menu asks which, Enter keeps the first.
-      desc = ctx.mode === "project" ? `continue the current project${ctx.project ? ` (${ctx.project})` : ""}, or start from issues`
+      // The same line in a project and at the org home (gadf#479, owner 2026-12-28): either way Work ends in a
+      // project. Inside one, the menu then offers continuing it first (Enter); the header names it.
+      desc = ctx.mode === "project" ? "start or continue a project, or start from issues"
         : switchFirst ? "choose a working org first — press o, or Admin › org"
         : ctx.mode === "none" ? "set up a workspace first — gov setup" : "start or continue a project, or start from issues";
     }

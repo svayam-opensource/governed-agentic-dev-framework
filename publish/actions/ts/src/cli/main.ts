@@ -2871,6 +2871,7 @@ export async function runMainMenu(): Promise<number> {
         const how = await askWorkStart(io, current);
         if (how.kind === "back") return 0;
         if (how.kind === "issues") return runStartFromIssues(tracker, home.config, flowDeps, how.naming, [], () => undefined, undefined, true);
+        if (!how.current) return runWorkFlow(flowDeps, { ...pickerSettingsFromPreferences(loadPreferences().prefs), ...agentAskFromPreferences(loadPreferences().prefs) });
       }
       return runWorkFlow(flowDeps,
         { ...(current ? { currentProject: current } : {}), ...pickerSettingsFromPreferences(loadPreferences().prefs), ...agentAskFromPreferences(loadPreferences().prefs) });
