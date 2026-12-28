@@ -109,6 +109,16 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     seeAlso: ["setup", "org", "upgrade"],
   },
   {
+    name: "context", audience: "you",
+    summary: "where gov is standing: the context, governance repo, org-config, and any warning",
+    usage: "",
+    where: "anywhere — it is how you check, including when nothing is set up",
+    examples: ["gov context"],
+    changes: "nothing; it asks nothing. It prints the three context lines (context and user, governance repo and branch, org-config and which services it configures), any warning or standing notice such as an unconfigured Vault, and whether this context is confirmed. Other commands no longer print these lines every time: only when the context changed and they ask `Proceed? (y/N)`, or when something is wrong",
+    exit: [{ code: 0, means: "printed" }],
+    seeAlso: ["doctor", "org"],
+  },
+  {
     name: "setup", audience: "you",
     summary: "set this machine up for an organization — the first `gov` run does this for you",
     usage: "[<github_org>/<repo>] [--join <github_org>/<repo>] [--non-interactive] [--path <dir>] [--ref <commit|tag|branch>] [--from <dir>]",

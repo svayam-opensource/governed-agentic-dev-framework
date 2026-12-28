@@ -24,6 +24,7 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 - [gov work](#gov-work) — start or continue a project, and open your agent in it — or start straight from issues
 - [gov org](#gov-org) — the governance workspaces on this machine, and which one is active
 - [gov doctor](#gov-doctor) — check this machine: git, gh, the workspace, the active org, versions, and the set-up trail
+- [gov context](#gov-context) — where gov is standing: the context, governance repo, org-config, and any warning
 - [gov setup](#gov-setup) — set this machine up for an organization — the first `gov` run does this for you
 - [gov self-update](#gov-self-update) — install a newer gov, in the same place this one was installed
 - [gov upgrade](#gov-upgrade) — bring this org's framework content to the content this gov carries (newer content: install a newer gov)
@@ -217,6 +218,32 @@ gov doctor --fix
 | `1` | something is missing that gov cannot work without |
 
 **See also.** [gov setup](#gov-setup) · [gov org](#gov-org) · [gov upgrade](#gov-upgrade)
+
+### gov context
+
+where gov is standing: the context, governance repo, org-config, and any warning
+
+```text
+gov context
+```
+
+**Where.** anywhere — it is how you check, including when nothing is set up
+
+**Examples**
+
+```bash
+gov context
+```
+
+**Changes.** nothing; it asks nothing. It prints the three context lines (context and user, governance repo and branch, org-config and which services it configures), any warning or standing notice such as an unconfigured Vault, and whether this context is confirmed. Other commands no longer print these lines every time: only when the context changed and they ask `Proceed? (y/N)`, or when something is wrong
+
+**Exit codes**
+
+| code | means |
+| --- | --- |
+| `0` | printed |
+
+**See also.** [gov doctor](#gov-doctor) · [gov org](#gov-org)
 
 ### gov setup
 
@@ -1739,7 +1766,7 @@ A machine may hold several; only one is active at a time.
 
 ### Context: PROJECT, GOVERNED, NONE
 
-gov behaves differently depending on where you are standing, and says so in its banner.
+gov behaves differently depending on where you are standing. `gov context` says where that is; other commands say so only when it changed (and ask) or something is wrong.
 
 ```text
 PROJECT    inside a project folder — work continues THAT project; task, merge, close apply to it

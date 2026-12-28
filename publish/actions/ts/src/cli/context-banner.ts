@@ -3,10 +3,12 @@
 /**
  * Context banner + prompt-on-context-CHANGE (a bail-out checkpoint against a wrong context/settings).
  *
- * Every invocation SHOWS the resolved context + settings (and flags anomalies). It PROMPTS `Proceed? (y/N)`
- * only when the context FINGERPRINT differs from a recently-acknowledged one — i.e. exactly at the risk
- * moments (first use here, a different project, an edited org-config, a switched user/env) — so the prompt
- * stays meaningful instead of training a reflexive `y`. Non-TTY never blocks.
+ * The banner is SHOWN ONLY WHEN IT MATTERS (svm-prj-work#945, owner 2026-12-28): when the context FINGERPRINT
+ * differs from a recently-acknowledged one and gov PROMPTS `Proceed? (y/N)` — exactly the risk moments (first
+ * use here, a different project, an edited org-config, a switched user/env) — and when something is WRONG
+ * (an anomaly: no workspace, org-config unreadable). An unchanged, healthy context prints nothing; three lines
+ * on every command trained people to stop reading them. `gov context` prints them on demand, standing notices
+ * included. Non-TTY never blocks.
  *
  * PURE (no I/O).
  *
@@ -33,7 +35,13 @@ export interface ContextInfo {
   readonly user?: string;
   readonly branch?: string;
   readonly services: Readonly<Record<string, string | undefined>>;
+  /** Something is WRONG — the banner shows whenever there is one. */
   readonly anomalies: readonly string[];
+  /**
+   * A STANDING fact worth knowing but not news on every run (e.g. "vault not configured" in an org that has no
+   * Vault). Rendered like an anomaly, but never by itself a reason to show the banner (#945).
+   */
+  readonly notices?: readonly string[];
 }
 
 /** The FINGERPRINT — the discriminating facts that define "am I in the right place with the right settings".
@@ -63,22 +71,25 @@ export function renderBanner(info: ContextInfo, targetEnv?: string): string[] {
     `  org_config: ${info.orgConfigPath ?? "(none)"}   vault ${svc("vault")} oidc ${svc("oidc")} jenkins ${svc("jenkins")} npm ${svc("npm")}`,
   ];
   if (targetEnv) lines.push(`  target env: ${targetEnv}`);
-  for (const a of info.anomalies) lines.push(`  ⚠ ${a}`);
+  for (const a of [...info.anomalies, ...(info.notices ?? [])]) lines.push(`  ⚠ ${a}`);
   return lines;
 }
 
 /**
- * WHETHER TO PRINT THE BANNER AT ALL (sandbox finding, PRJ-121, 2026-10-07). The banner is for a person at a
- * terminal deciding whether gov is about to act in the right place. In a GitHub Actions log nobody can answer
- * it, and it printed "context: NONE … no organization set up on this machine yet" in every run — noise that
- * reads like a failure. So: not when stdout is not a terminal (piped, redirected, or any CI step — an Actions step is
- * never a TTY). NOT keyed on `GITHUB_ACTIONS` (corrected the same day): the interactive journey runs IN Actions
- * inside a real pseudo-terminal, standing in for a person, and hiding the banner there hid the very warning it was
- * testing (a dead active org). `GOV_NO_BANNER` still turns it off everywhere. PURE.
+ * WHETHER TO PRINT THE BANNER UNASKED. Two gates:
+ *
+ * 1. Somewhere a person can read it (sandbox finding, PRJ-121, 2026-10-07): not when stdout is not a terminal
+ *    (piped, redirected, any CI step — an Actions step is never a TTY). NOT keyed on `GITHUB_ACTIONS`: the
+ *    interactive journey runs IN Actions inside a real pseudo-terminal, standing in for a person, and hiding the
+ *    banner there hid the very warning it was testing (a dead active org). `GOV_NO_BANNER` turns it off everywhere.
+ * 2. Something to say (svm-prj-work#945, owner 2026-12-28): an anomaly. A healthy context that has not changed
+ *    prints nothing — the gate prints the banner itself when it asks `Proceed?`, and `gov context` on demand.
+ *
+ * PURE.
  */
-export function shouldShowBanner(env: Readonly<Record<string, string | undefined>>, stdoutIsTTY: boolean): boolean {
+export function shouldShowBanner(env: Readonly<Record<string, string | undefined>>, stdoutIsTTY: boolean, info: Pick<ContextInfo, "anomalies">): boolean {
   if ("GOV_NO_BANNER" in env) return false;
-  return stdoutIsTTY;
+  return stdoutIsTTY && info.anomalies.length > 0;
 }
 
 export interface Ack { fp: string; at: number }
