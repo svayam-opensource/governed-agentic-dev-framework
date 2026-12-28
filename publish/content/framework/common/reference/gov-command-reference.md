@@ -23,6 +23,7 @@ through. The same pages are in the terminal: `gov help <command>`, `gov help <to
 
 - [gov work](#gov-work) — start or continue a project, and open your agent in it
 - [gov org](#gov-org) — the governance workspaces on this machine, and which one is active
+- [gov sandbox](#gov-sandbox) — practice gov on this machine with no GitHub, no account and no token
 - [gov doctor](#gov-doctor) — check this machine: git, gh, the workspace, the active org, versions, and the set-up trail
 - [gov setup](#gov-setup) — set this machine up for an organization — the first `gov` run does this for you
 - [gov self-update](#gov-self-update) — install a newer gov, in the same place this one was installed
@@ -161,6 +162,48 @@ gov org add acme --home ~/.gov/acme/gov_repo
 ```
 
 **Changes.** writes the machine's registry (~/.gov/workspaces and ~/.gov/active). Touches no repository
+
+**Exit codes**
+
+| code | means |
+| --- | --- |
+| `0` | done |
+| `1` | failed — nothing half-applied that gov could undo |
+| `2` | usage: a missing or wrong argument |
+
+**See also.** [gov setup](#gov-setup) · [gov doctor](#gov-doctor)
+
+### gov sandbox
+
+practice gov on this machine with no GitHub, no account and no token
+
+```text
+gov sandbox <start|reset|exit> [--no-shell]
+```
+
+**Where.** anywhere — it needs only git
+
+**Arguments**
+
+| argument | what it is |
+| --- | --- |
+| `<start|reset|exit>` | start: create the practice organization Acme and open a shell inside it · reset: delete it and create it again · exit: delete it |
+
+**Flags**
+
+| flag | what it does |
+| --- | --- |
+| `--no-shell` | start/reset: create the sandbox but do not open a shell (for scripts and tests) |
+
+**Examples**
+
+```bash
+gov sandbox start
+gov sandbox reset
+gov sandbox exit
+```
+
+**Changes.** creates ~/.gov-sandbox (and only that): a git config, local repositories, a fake gh and the practice organization Acme. Your real ~/.gov, git config and GitHub are never read or written. `exit` deletes the folder
 
 **Exit codes**
 

@@ -8,6 +8,7 @@
 import { main, runApp, runIde, runSetupCommand, runWork, runAgentInstall, runRulesPropose, runCheck, runPack, runSignal, runProject, runMainMenu, runFirstRunIfNeeded, readCliVersion, helpLines, isKnownCommand } from "./main.js";
 import { confirmContextOrBail } from "./context-gate.js";
 import { runEvidence } from "./evidence-run.js";
+import { runSandbox } from "../sandbox/run.js";
 import { licenceModuleLoader, runLicence } from "./licence-run.js";
 import { runNpm } from "./npm-run.js";
 import { helpRequest } from "./help-request.js";
@@ -40,6 +41,10 @@ async function dispatch(): Promise<number> {
     for (const l of lines) (known ? process.stdout : process.stderr).write(`${l}\n`);
     return known ? 0 : 2;
   }
+
+  // `gov sandbox` — a separate practice world (spec 01). Before first run, the set-up breadcrumb and the context banner:
+  // those read and write the REAL machine's ~/.gov, and the sandbox must not touch it.
+  if (argv[0] === "sandbox") return runSandbox(argv);
 
   // `gov ide` — THE IDE CONTRACT (PRJ-121 F197, Policy Owner 2026-12-02). Before first run, the set-up breadcrumb and
   // the context banner, because each of those may print or ASK, and an IDE plugin has no terminal to answer in: its
