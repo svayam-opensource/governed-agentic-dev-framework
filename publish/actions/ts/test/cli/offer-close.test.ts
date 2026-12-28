@@ -34,7 +34,7 @@ async function world(n = 2): Promise<World> {
         tracker,
         anchor: () => ({ url: w.anchorUrl, labels: o.labels ?? ["anchor", STARTED_FROM_ISSUES_LABEL] }),
         interactive: true,
-        prompt: async (q) => { w.out.push(`? ${q}`); return answers.shift() ?? ""; },
+        prompt: async (q): Promise<string | null> => { w.out.push(`? ${q}`); return answers.shift() ?? ""; },
         print: (l) => w.out.push(l),
         runClose: async () => { w.closes++; return 0; },
         ...o,
@@ -75,6 +75,14 @@ describe("gov merge → offer to close a project started from issues (gadf#479 s
     expect(await offerClose(w.deps({ answers: ["n"] }), B)).to.equal(null);
     expect(w.closes).to.equal(0);
     expect(w.out.join("\n")).to.contain("Close it later with:  gov close");
+  });
+
+  it("an answer that could not be read is NO — never the Enter-means-yes default (live run, 2026-12-28)", async () => {
+    const w = await world();
+    closeAll(w);
+    expect(await offerClose({ ...w.deps(), prompt: async () => null }, B)).to.equal(null);
+    expect(w.closes).to.equal(0);
+    expect(w.out.join("\n")).to.contain("No answer was read — the project is left open");
   });
 
   it("without a terminal it only says so — it never closes unasked", async () => {

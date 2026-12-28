@@ -3779,7 +3779,7 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
       tracker: pickAdapter(builtInProviders, "workTracker", config.adapters.workTracker),
       anchor: () => ctx.anchor.find({ owner: board.owner, ownerField: "organization", number: board.number }, config.workspaceRepo),
       interactive: process.stdin.isTTY === true,
-      prompt: async (q) => readlineSyncQuestion(q),
+      prompt: askLineOrNull,
       print: (l) => process.stdout.write(`${l}\n`),
       runClose: async () => main(["close"], now),
     }, board).then((closed) => closed ?? code, () => code);
@@ -3818,6 +3818,20 @@ function selfUpdateCommand(positionals: readonly string[], flags: Readonly<Recor
   process.stdout.write(`gov ${plan.to} is installed. (A window opened before this still runs ${current} until you open a new one.)\n`);
   for (const line of AFTER_UPDATE) process.stdout.write(`${line}\n`);
   return 0;
+}
+
+/**
+ * One line from the terminal, or null when none was read — end of input, or the terminal closed. For a question
+ * whose empty answer means YES (`[Y/n]`), where `readlineSyncQuestion`'s "" on a failed read would be taken as
+ * consent (gadf#479 live run, 2026-12-28).
+ */
+function askLineOrNull(q: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY === true });
+    let answered = false;
+    rl.on("close", () => { if (!answered) resolve(null); });
+    rl.question(q, (line) => { answered = true; rl.close(); resolve(line); });
+  });
 }
 
 /** One line from the terminal, synchronously (the command flow here is synchronous). */

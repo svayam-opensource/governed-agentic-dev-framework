@@ -16,6 +16,10 @@
  *               "Close it now? [Y/n]" ──y──► gov close (its own gates decide)
  *                                      └n──► say how to close it later
  *
+ * AN ANSWER THAT WAS NOT READ IS NO. Enter means yes, so an empty line and a failed read must not look alike: the
+ * first live run (2026-12-28) read end-of-input before the person's "n" arrived, took it for Enter, and opened a
+ * close pull request nobody asked for. The prompt returns null for that, and null leaves the project open.
+ *
  * It never closes silently and never fails the merge: the merge has landed whatever this says. A tracker that
  * cannot be read is reported in one line and the offer is skipped.
  */
@@ -27,7 +31,8 @@ export interface OfferCloseDeps {
   /** The project's anchor — its address and labels — or null when none is found. */
   readonly anchor: () => { readonly url: string; readonly labels: readonly string[] } | null;
   readonly interactive: boolean;
-  readonly prompt: (question: string) => Promise<string>;
+  /** One answer line, or null when none could be read (end of input, a read error) — which is never a yes. */
+  readonly prompt: (question: string) => Promise<string | null>;
   readonly print: (line: string) => void;
   /** `gov close` in the project — its exit code. */
   readonly runClose: () => Promise<number>;
@@ -51,7 +56,12 @@ export async function offerClose(d: OfferCloseDeps, board: ProjectRef): Promise<
     d.print("  Close the project when you are ready:  gov close");
     return null;
   }
-  const a = (await d.prompt("Close the project now? [Y/n]: ")).trim().toLowerCase();
+  const answer = await d.prompt("Close the project now? [Y/n]: ");
+  if (answer === null) {
+    d.print("  No answer was read — the project is left open. Close it with:  gov close");
+    return null;
+  }
+  const a = answer.trim().toLowerCase();
   if (a === "" || a === "y" || a === "yes") return d.runClose();
   d.print("  Left open. Close it later with:  gov close");
   return null;
