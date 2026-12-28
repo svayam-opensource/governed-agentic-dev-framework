@@ -8,7 +8,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { launcherFiles, MARKER } from "./lib.mjs";
+import { spawnSync } from "node:child_process";
+import { launcherFiles, winShimSource, MARKER } from "./lib.mjs";
 
 const target = process.argv[2];
 if (!target) {
@@ -22,6 +23,19 @@ fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(dir, MARKER), "gh recorder launcher folder: findRealGh skips it\n");
 fs.writeFileSync(path.join(dir, "gh"), files.posix, { mode: 0o755 });
 fs.writeFileSync(path.join(dir, "gh.cmd"), files.windows);
+if (process.platform === "win32") {
+  // gh.exe first: a .cmd cannot carry a multi-line argument (gov's GraphQL queries are multi-line).
+  const csc = path.join(process.env.WINDIR ?? "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+  const src = path.join(dir, "gh-shim.cs");
+  fs.writeFileSync(src, winShimSource({ nodePath: process.execPath, entryPath: entry }));
+  const r = fs.existsSync(csc)
+    ? spawnSync(csc, ["/nologo", "/target:exe", `/out:${path.join(dir, "gh.exe")}`, src], { encoding: "utf8" })
+    : { status: 1, stdout: "", stderr: `csc.exe not found at ${csc}` };
+  fs.rmSync(src, { force: true });
+  if (r.status !== 0) {
+    process.stderr.write(`WARNING: could not build gh.exe (${(r.stdout + r.stderr).trim()}). Only gh.cmd was written, and it loses multi-line arguments: do not use it for a gov tour.\n`);
+  }
+}
 process.stdout.write(`launchers written to ${dir}\n\nFor THIS terminal only:\n`);
 if (process.platform === "win32") {
   process.stdout.write(`  PowerShell:  $env:GH_RECORD_FILE = "<where to record>.jsonl"; $env:PATH = "${dir};" + $env:PATH\n`);

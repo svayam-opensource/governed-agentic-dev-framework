@@ -206,3 +206,35 @@ export function readsStdin(argv) {
   }
   return false;
 }
+
+/**
+ * WINDOWS: a .cmd launcher cannot carry an argument that holds a NEWLINE (cmd.exe ends the command line there),
+ * and gov passes multi-line GraphQL queries as arguments. So on Windows the launcher is a tiny gh.exe (compiled
+ * from this source with the .NET Framework csc that ships with Windows) that starts node with the arguments
+ * quoted by the Windows rules (CommandLineToArgvW). PATHEXT lists .EXE before .CMD, so gov finds it first.
+ */
+export function winShimSource({ nodePath, entryPath }) {
+  const cs = (v) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return [
+    "using System; using System.Diagnostics; using System.Text;",
+    "class P {",
+    `  const string Node = "${cs(nodePath)}"; const string Entry = "${cs(entryPath)}";`,
+    "  static string Q(string s) {",
+    "    if (s.Length > 0 && s.IndexOfAny(new[] { ' ', '\\t', '\\n', '\\v', '\"' }) < 0) return s;",
+    "    var b = new StringBuilder(\"\\\"\"); int bs = 0;",
+    "    foreach (char c in s) {",
+    "      if (c == '\\\\') bs++;",
+    "      else if (c == '\"') { b.Append('\\\\', bs * 2 + 1); b.Append('\"'); bs = 0; }",
+    "      else { b.Append('\\\\', bs); bs = 0; b.Append(c); }",
+    "    }",
+    "    b.Append('\\\\', bs * 2); b.Append('\"'); return b.ToString();",
+    "  }",
+    "  static int Main(string[] a) {",
+    "    var b = new StringBuilder(Q(Entry)); foreach (var x in a) { b.Append(' '); b.Append(Q(x)); }",
+    "    var psi = new ProcessStartInfo(Node, b.ToString()); psi.UseShellExecute = false;",
+    "    using (var p = Process.Start(psi)) { p.WaitForExit(); return p.ExitCode; }",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+}

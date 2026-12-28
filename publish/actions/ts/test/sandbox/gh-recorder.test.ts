@@ -124,6 +124,15 @@ describe("gh recorder: readsStdin", () => {
   });
 });
 
+describe("gh recorder: windows shim source", () => {
+  it("bakes in both paths, escaped for a C# string", () => {
+    const src = rec.winShimSource({ nodePath: "C:\\Program Files\\nodejs\\node.exe", entryPath: "C:\\a b\\gh-recorder.mjs" });
+    expect(src).to.contain('const string Node = "C:\\\\Program Files\\\\nodejs\\\\node.exe"');
+    expect(src).to.contain('"C:\\\\a b\\\\gh-recorder.mjs"');
+    expect(src).to.contain("UseShellExecute = false");
+  });
+});
+
 describe("gh recorder: launchers", () => {
   it("writes a POSIX and a Windows launcher that pass arguments through and keep the exit code", () => {
     const f = rec.launcherFiles({ nodePath: "/n/node", entryPath: "/e/gh-recorder.mjs" });
@@ -211,6 +220,22 @@ describe("gh recorder: end to end through the launcher", function () {
     const e = JSON.parse(lines[lines.length - 1]);
     expect(e.argv).to.include("two words here");
     expect(e.argv).to.include(q);
+  });
+
+  it("keeps an argument with NEWLINES whole (gov's graphql queries are multi-line)", () => {
+    const q = "query=query($owner: String!, $number: Int!) {\n  organization(login: $owner) {\n    id\n  }\n}";
+    const r = runGh(["api", "graphql", "-f", q]);
+    expect(r.status, r.stderr).to.equal(0);
+    const lines = fs.readFileSync(record, "utf8").trim().split(/\r?\n/);
+    expect(JSON.parse(lines[lines.length - 1]).argv[3]).to.equal(q);
+  });
+
+  it("keeps quotes and backslashes in an argument", () => {
+    const v = 'say "hi" \\ and C:\\path\\';
+    const r = runGh(["issue", "create", "--body", v]);
+    expect(r.status, r.stderr).to.equal(0);
+    const lines = fs.readFileSync(record, "utf8").trim().split(/\r?\n/);
+    expect(JSON.parse(lines[lines.length - 1]).argv[3]).to.equal(v);
   });
 
   it("refuses to run with no GH_RECORD_FILE", () => {
