@@ -28,6 +28,7 @@ export interface SandboxDeps {
   readonly content: () => { ok: true; contentDir: string; cleanup: () => void } | { ok: false; lines: readonly string[] };
   readonly nodePath: string;
   readonly ghEntry: string;
+  readonly modelEntry?: string;
   /** This gov's own entry (cli/bin.js). */
   readonly govBin?: string;
   /** The AI agents chosen in the setup preview, if one was shown. */
@@ -79,7 +80,7 @@ function make(d: SandboxDeps, l: Layout, say: (s: string) => void, warn: (s: str
   try {
     say("creating the practice organization Acme. This takes a few seconds.");
     const deps: CreateDeps = {
-      layout: l, contentDir: content.contentDir, nodePath: d.nodePath, ghEntry: d.ghEntry, platform: d.platform,
+      layout: l, contentDir: content.contentDir, nodePath: d.nodePath, ghEntry: d.ghEntry, ...(d.modelEntry ? { modelEntry: d.modelEntry } : {}), platform: d.platform,
       baseEnv: d.env, exec: d.exec, now: d.now, version: d.version, ...(d.govBin ? { govBin: d.govBin } : {}), ...(d.agents ? { agents: d.agents } : {}),
     };
     const r = createSandbox(deps);

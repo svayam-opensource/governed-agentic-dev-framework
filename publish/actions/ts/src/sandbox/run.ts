@@ -44,6 +44,7 @@ export async function runSandbox(argv: readonly string[]): Promise<number> {
     },
     nodePath: process.execPath,
     ghEntry: fileURLToPath(new URL("./fake-gh/main.js", import.meta.url)),
+    modelEntry: fileURLToPath(new URL("./fake-model/main.js", import.meta.url)),
     govBin: fileURLToPath(new URL("../cli/bin.js", import.meta.url)),
     version: readCliVersion(),
     now: () => new Date().toISOString(),

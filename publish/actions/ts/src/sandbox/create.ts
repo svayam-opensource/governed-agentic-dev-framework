@@ -29,6 +29,8 @@ export interface CreateDeps {
   readonly nodePath: string;
   /** The compiled fake gh entry (fake-gh/main.js). */
   readonly ghEntry: string;
+  /** The sandbox's practice model program (src/sandbox/fake-model/main.js): approved for `gov rules propose`. */
+  readonly modelEntry?: string;
   readonly platform: NodeJS.Platform;
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly exec: Exec;
@@ -71,6 +73,13 @@ export function renderGovernance(example: string): string {
   g = g.replace(/(policy_owner:\r?\n\s+email: )"[^"]*"(\r?\n\s+github: )"[^"]*"/, `$1"${LOGIN}@sandbox.invalid"$2"${LOGIN}"`);
   g = g.replace(/(check_owner:\r?\n\s+github: )"[^"]*"/, '$1"acme-checker"');
   return g;
+}
+
+/** Approve the practice model for `gov rules propose`: gov's own `command` provider runs it (no network, no key). */
+export function withPracticeModel(governance: string, nodePath: string, modelEntry: string): string {
+  const command = `'"${fwd(nodePath)}" "${fwd(modelEntry)}"'`;
+  return governance.replace(/models:\r?\n {2}propose:\r?\n {4}provider: ""\r?\n {4}model: ""\r?\n {2}command: ""/,
+    `models:\n  propose:\n    provider: command\n    model: ""\n  command: ${command}`);
 }
 
 const TEXT_FILE = /\.(md|ya?ml|txt|json)$/i;
@@ -139,7 +148,8 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
   const example = path.join(seed, "org-config.example.yaml");
   fs.writeFileSync(path.join(seed, "org-config.yaml"), renderOrgConfig(fs.readFileSync(example, "utf8")));
   const gov = path.join(seed, "policies", "governance.yaml");
-  const governance = renderGovernance(fs.readFileSync(gov, "utf8"));
+  let governance = renderGovernance(fs.readFileSync(gov, "utf8"));
+  if (d.modelEntry) governance = withPracticeModel(governance, d.nodePath, d.modelEntry);
   fs.writeFileSync(gov, d.agents ? withAuthorizedAgents(governance, d.agents) ?? governance : governance);
   const orgText = fs.readFileSync(path.join(seed, "org-config.yaml"), "utf8");
   fillTokens(seed, setupTokenValues(orgText, fs.readFileSync(gov, "utf8"), d.now().slice(0, 10)));
