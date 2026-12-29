@@ -27,8 +27,10 @@ export interface Layout {
   readonly gitconfig: string;
 }
 
-export function layoutOf(realHome: string): Layout {
-  const root = path.join(realHome, SANDBOX_DIR);
+export function layoutOf(realHome: string): Layout { return layoutAt(path.join(realHome, SANDBOX_DIR)); }
+
+/** The layout of a sandbox folder at `root`. Inside the sandbox HOME is the sandbox's, so its commands find the root by this. */
+export function layoutAt(root: string): Layout {
   const home = path.join(root, "home");
   const govDir = path.join(home, ".gov");
   const orgDir = path.join(govDir, ORG);

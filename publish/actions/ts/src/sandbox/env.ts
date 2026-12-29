@@ -25,5 +25,6 @@ export function sandboxEnv(l: Layout, base: NodeJS.ProcessEnv, platform: NodeJS.
   env.GIT_TERMINAL_PROMPT = "0";
   env.GOV_SANDBOX = "1";
   env.GOV_SANDBOX_STATE = l.state;
+  env.GOV_SANDBOX_ROOT = l.root;   // inside, HOME is the sandbox's: `gov sandbox ...` finds its folder from this
   return env;
 }

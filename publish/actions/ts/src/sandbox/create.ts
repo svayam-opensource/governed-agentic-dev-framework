@@ -55,6 +55,17 @@ export function renderOrgConfig(example: string): string {
   return cfg;
 }
 
+/**
+ * policies/governance.yaml for the sandbox: the Policy Owner is you, the Check Owner is a DIFFERENT person
+ * (`acme-checker`), so gov does not treat the organization as solo and the two-key review is on.
+ */
+export function renderGovernance(example: string): string {
+  let g = example;
+  g = g.replace(/(policy_owner:\r?\n\s+email: )"[^"]*"(\r?\n\s+github: )"[^"]*"/, `$1"${LOGIN}@sandbox.invalid"$2"${LOGIN}"`);
+  g = g.replace(/(check_owner:\r?\n\s+github: )"[^"]*"/, '$1"acme-checker"');
+  return g;
+}
+
 /** The Windows .NET Framework C# compiler: the one thing the Windows launcher (gh.exe) is built with. */
 export function cscPath(env: NodeJS.ProcessEnv): string {
   return path.join(env.WINDIR ?? env.windir ?? "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
@@ -99,6 +110,8 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
   fs.cpSync(d.contentDir, seed, { recursive: true });
   const example = path.join(seed, "org-config.example.yaml");
   fs.writeFileSync(path.join(seed, "org-config.yaml"), renderOrgConfig(fs.readFileSync(example, "utf8")));
+  const gov = path.join(seed, "policies", "governance.yaml");
+  fs.writeFileSync(gov, renderGovernance(fs.readFileSync(gov, "utf8")));
   fs.mkdirSync(path.dirname(l.bareGovRepo), { recursive: true });
   const steps: Array<[string[], string | undefined]> = [
     [["init", "-q", "--bare", "-b", "main", l.bareGovRepo], l.root],

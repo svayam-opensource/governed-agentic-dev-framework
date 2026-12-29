@@ -12,7 +12,8 @@ import * as fs from "node:fs";
 import { checkGit } from "./preflight.js";
 import { createSandbox, removeSandbox, type CreateDeps, type Exec } from "./create.js";
 import { sandboxEnv } from "./env.js";
-import { layoutOf, type Layout } from "./layout.js";
+import { layoutAt, layoutOf, type Layout } from "./layout.js";
+import { approve, status, type ApproveDeps } from "./approve.js";
 
 export interface SandboxDeps {
   readonly realHome: string;
@@ -33,12 +34,13 @@ export interface SandboxDeps {
 }
 
 const TAG = "SANDBOX";
-const USAGE = "usage: gov sandbox <start|reset|exit> [--no-shell]";
+const USAGE = "usage: gov sandbox <start|status|approve|reset|exit> [--no-shell] [<pull-request-number>]";
 
 export function runSandboxCommand(argv: readonly string[], d: SandboxDeps): number {
   const sub = argv[1];
   const noShell = argv.includes("--no-shell");
-  const l = layoutOf(d.realHome);
+  // Inside the sandbox os.homedir() is the SANDBOX's home, so the folder is named by GOV_SANDBOX_ROOT, not found from it.
+  const l = d.env.GOV_SANDBOX === "1" && d.env.GOV_SANDBOX_ROOT ? layoutAt(d.env.GOV_SANDBOX_ROOT) : layoutOf(d.realHome);
   const say = (s: string): void => d.out(`${TAG} · ${s}`);
   const warn = (s: string): void => d.err(`${TAG} · ${s}`);
   const inside = d.env.GOV_SANDBOX === "1";
@@ -47,6 +49,14 @@ export function runSandboxCommand(argv: readonly string[], d: SandboxDeps): numb
     case "start": return start(d, l, say, warn, inside, noShell);
     case "reset": return reset(d, l, say, warn, inside, noShell);
     case "exit": return exitSandbox(d, l, say, warn, inside);
+    case "status": case "approve": {
+      const ad: ApproveDeps = { layout: l, platform: d.platform, baseEnv: d.env, exec: d.exec, now: d.now };
+      const num = argv[2] !== undefined && /^\d+$/.test(argv[2]) ? Number(argv[2]) : null;
+      const r = sub === "status" ? status(ad) : approve(ad, num);
+      if (!r.ok) { warn(r.why); return 1; }
+      for (const line of r.lines) say(line);
+      return 0;
+    }
     default:
       warn(sub ? `unknown subcommand '${sub}'. ${USAGE}` : USAGE);
       return 2;

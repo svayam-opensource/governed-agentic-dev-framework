@@ -178,7 +178,7 @@ gov org add acme --home ~/.gov/acme/gov_repo
 practice gov on this machine with no GitHub, no account and no token
 
 ```text
-gov sandbox <start|reset|exit> [--no-shell]
+gov sandbox <start|status|approve|reset|exit> [--no-shell] [<pull-request-number>]
 ```
 
 **Where.** anywhere — it needs only git
@@ -187,7 +187,7 @@ gov sandbox <start|reset|exit> [--no-shell]
 
 | argument | what it is |
 | --- | --- |
-| `<start|reset|exit>` | start: create the practice organization Acme and open a shell inside it · reset: delete it and create it again · exit: delete it |
+| `<start|reset|exit>` | start: create the practice organization Acme and open a shell inside it · status: where the tour has got and what to type next · approve: the practice Check Owner approves the open governance pull request and it is merged · reset: delete it and create it again · exit: delete it |
 
 **Flags**
 
@@ -199,7 +199,8 @@ gov sandbox <start|reset|exit> [--no-shell]
 
 ```bash
 gov sandbox start
-gov sandbox reset
+gov sandbox status
+gov sandbox approve
 gov sandbox exit
 ```
 
