@@ -9,6 +9,7 @@
  * was exported, written to a profile or added to the system PATH. `gov sandbox exit` deletes the folder.
  */
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { checkGit } from "./preflight.js";
 import { createSandbox, removeSandbox, type CreateDeps, type Exec } from "./create.js";
 import { sandboxEnv } from "./env.js";
@@ -100,7 +101,7 @@ function open(d: SandboxDeps, l: Layout, say: (s: string) => void, noShell: bool
     return 0;
   }
   say("opening a shell in the sandbox. Type `exit` to come back to your normal terminal; `gov sandbox exit` deletes the sandbox.");
-  const code = d.enterShell(env, d.cwd);
+  const code = d.enterShell(env, l.home);
   say("you are back in your normal terminal. The sandbox is still there: `gov sandbox start` returns, `gov sandbox exit` deletes it.");
   return code === 127 ? 1 : 0;
 }
@@ -117,6 +118,7 @@ function start(d: SandboxDeps, l: Layout, say: (s: string) => void, warn: (s: st
 }
 
 function reset(d: SandboxDeps, l: Layout, say: (s: string) => void, warn: (s: string) => void, inside: boolean, noShell: boolean): number {
+  if (standingIn(d, l, warn, inside, "start it again from scratch")) return 1;
   const gone = removeSandbox(l);
   if (!gone.ok) { warn(gone.why); return 1; }
   if (!make(d, l, say, warn)) return 1;
@@ -125,7 +127,18 @@ function reset(d: SandboxDeps, l: Layout, say: (s: string) => void, warn: (s: st
   return open(d, l, say, noShell);
 }
 
+/** Deleting the folder under a shell that is standing in it fails on Windows and strands a shell on the others: say so first, touch nothing. */
+function standingIn(d: SandboxDeps, l: Layout, warn: (s: string) => void, inside: boolean, what: string): boolean {
+  const rel = path.relative(l.root, d.cwd);
+  const here = inside || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  if (!here) return false;
+  warn(`this terminal is inside the sandbox, so it cannot ${what} now. Nothing was changed.`);
+  warn("Type `exit` to leave the sandbox shell, make sure your normal terminal is not inside the sandbox folder (cd ~), then run it again.");
+  return true;
+}
+
 function exitSandbox(d: SandboxDeps, l: Layout, say: (s: string) => void, warn: (s: string) => void, inside: boolean): number {
+  if (standingIn(d, l, warn, inside, "be deleted")) return 1;
   const gone = removeSandbox(l);
   if (!gone.ok) { warn(gone.why); return 1; }
   if (!gone.existed) { say("there is no sandbox to delete."); return 0; }

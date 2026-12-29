@@ -98,6 +98,12 @@ export function approve(d: ApproveDeps, wanted: number | null): Done {
   ] };
 }
 
+/** `gov close` after the merge archives the project branch: it is gone from the sandbox's repository. */
+function archived(d: ApproveDeps, head: string): boolean {
+  const sha = git(d, ["rev-parse", "--verify", "-q", `refs/heads/${head}`], d.layout.bareGovRepo);
+  return sha === null || /^git /.test(sha) || sha.trim() === "";
+}
+
 export function status(d: ApproveDeps): Done {
   const l = d.layout;
   if (!fs.existsSync(l.marker)) return { ok: false, why: "there is no sandbox here. `gov sandbox start` makes one." };
@@ -112,9 +118,10 @@ export function status(d: ApproveDeps): Done {
   const open = prs.find((p) => p.state === "OPEN");
   let next: string;
   if (open) next = "gov sandbox approve";
+  else if (prs.length > 0 && prs.every((p) => p.state === "MERGED" && archived(d, p.head)) && projects.length > 0 && projects.every((p) => p.closed)) next = "done. The project is closed and archived. `gov sandbox reset` starts over, `gov sandbox exit` deletes the sandbox.";
   else if (prs.length > 0) next = "gov close   (again, to archive the project)";
-  else if (projects.length === 0) next = "gov work   (pick \"Make the policy ours\"), or: gov project \"Make the policy ours\" --seed";
-  else next = "gov issue --title \"...\", then gov task <issue-url>, edit, gov merge <issue-url>, gov close";
+  else if (projects.length === 0) next = "gov project \"Make the policy ours\" --seed";
+  else next = "gov work   (pick the project, then ask the agent: \"add 'Acme' to the policy title, then close the project\")";
   lines.push(`next: ${next}`);
   return { ok: true, lines };
 }

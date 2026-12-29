@@ -127,7 +127,12 @@ describe("gov sandbox status | approve", function () {
     expect(cmd(["status"], here), refused()).to.equal(0);
     expect(said()).to.match(/pull request #3/);
     expect(cmd(["approve"], here), refused()).to.equal(0);
-    expect(cmd(["exit"], here)).to.equal(0);
+    // deleting the folder from inside its own shell is refused, and nothing is touched ...
+    expect(cmd(["exit"], here)).to.equal(1);
+    expect(refused()).to.match(/inside the sandbox/);
+    expect(fs.existsSync(l.root)).to.equal(true);
+    // ... and from a normal terminal it works
+    expect(cmd(["exit"])).to.equal(0);
     expect(fs.existsSync(l.root)).to.equal(false);
   });
 });

@@ -396,3 +396,22 @@ describe("fake gh read by gov's REAL GitHub adapter (the approval phase, T03)", 
     } finally { sb.clean(); }
   });
 });
+
+describe("fake gh: search issues (what gov asks for the signals of other projects)", () => {
+  let sb: Sandbox;
+  beforeEach(() => { sb = makeSandbox(seedTour); });
+  afterEach(() => sb.clean());
+
+  it("finds issues of the repository by label, state and words in the text", () => {
+    const all = JSON.parse(sb.run(["search", "issues", "--repo", "acme/gov_repo", "--json", "url,title,state", "--limit", "500", "--state", "open"]).stdout) as Array<{ title: string }>;
+    expect(all.map((i) => i.title)).to.have.members(["Make the policy ours: project scope & anchor", "Put our name on the policy"]);
+    const anchors = JSON.parse(sb.run(["search", "issues", "--repo", "acme/gov_repo", "--json", "title", "--label", "anchor"]).stdout) as unknown[];
+    expect(anchors).to.have.length(1);
+    const words = JSON.parse(sb.run(["search", "issues", "--repo", "acme/gov_repo", "--json", "title", "--", "edit title in:body"]).stdout) as unknown[];
+    expect(words).to.have.length(1);
+    expect(JSON.parse(sb.run(["search", "issues", "--repo", "acme/gov_repo", "--json", "title", "--", "nothing like this in:body"]).stdout)).to.deep.equal([]);
+  });
+  it("refuses anything but `search issues`", () => {
+    expect(sb.run(["search", "repos", "--json", "name"]).code).not.to.equal(0);
+  });
+});

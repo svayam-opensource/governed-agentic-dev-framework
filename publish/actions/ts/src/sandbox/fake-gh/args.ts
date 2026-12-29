@@ -98,6 +98,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
+    if (a === "--") { positional.push(...argv.slice(i + 1)); break; }   // everything after `--` is text, not flags
     if (a === "-" || !a.startsWith("-")) { positional.push(a); continue; }
     const eq = a.startsWith("--") ? a.indexOf("=") : -1;
     const name = eq > 0 ? a.slice(0, eq) : a;

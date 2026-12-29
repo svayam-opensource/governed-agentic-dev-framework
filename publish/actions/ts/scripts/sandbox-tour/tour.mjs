@@ -58,7 +58,7 @@ const work = () => path.join(l.orgDir, "projects", "PRJ-1-make-the-policy-ours",
 const steps = [
   ["gov sandbox start --no-shell", () => gov(["sandbox", "start", "--no-shell"], fakeReal, outerEnv)],
   ["gov sandbox status", () => gov(["sandbox", "status"])],
-  ["gov project (seed)", () => gov(["project", "Make the policy ours", "--seed"])],
+  ["gov list (the practice project is already there)", () => { const r = gov(["list"]); if (!/PRJ-1 · Make the policy ours/.test(r.stdout + r.stderr)) { r.status = 1; } return r; }],
   ["gov work (join, no launch)", () => gov(["work", "--project=PRJ-1", "--no-launch"])],
   ["gov issue", () => { const r = gov(["issue", "--title", "Put our name on the policy"], work()); issueUrl = (r.stdout.match(/https:\/\/\S+\/issues\/\d+/) ?? [])[0]; return r; }],
   ["gov task", () => gov(["task", issueUrl], work())],
@@ -83,6 +83,7 @@ const steps = [
   ["gov sandbox status (a pull request waits)", () => gov(["sandbox", "status"])],
   ["gov sandbox approve", () => gov(["sandbox", "approve"])],
   ["gov close (again: archive the branch)", () => gov(["close", issueUrl], work())],
+  ["gov sandbox status (archived: done)", () => { const r = gov(["sandbox", "status"]); if (!/next: done/.test(r.stdout)) r.status = 1; return r; }],
   ["gov sandbox exit", () => gov(["sandbox", "exit"], fakeReal, outerEnv)],
 ];
 let ok = true;

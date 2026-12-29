@@ -9,7 +9,7 @@ import { parseArgs } from "./args.js";
 import { GhExit, unsupported } from "./errors.js";
 import { jq, JqUnsupported } from "./jq.js";
 import { graphql, projectCmd } from "./project.js";
-import { api, issue, labelCreate, pr, VERSION_TEXT } from "./rest.js";
+import { api, issue, labelCreate, pr, search, VERSION_TEXT } from "./rest.js";
 import { Store } from "./store.js";
 import type { Ctx, Out } from "./types.js";
 import { World } from "./world.js";
@@ -28,6 +28,7 @@ function dispatch(c: Ctx): Out {
     case "api": return c.a.positional[1] === "graphql" ? graphql(c) : api(c);
     case "issue": return issue(c);
     case "pr": return pr(c);
+    case "search": return search(c);
     case "label":
       if (c.a.positional[1] === "create") return labelCreate(c);
       throw unsupported(`label ${c.a.positional[1] ?? ""}`.trim());

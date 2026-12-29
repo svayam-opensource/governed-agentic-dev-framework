@@ -50,6 +50,8 @@ export function winShimSource({ nodePath, entryPath }: LauncherInput): string {
 
 export interface WriteOptions extends LauncherInput {
   dir: string;
+  /** The command the launcher is: "gh" (default) or "gov". */
+  name?: string;
   platform: NodeJS.Platform;
   /** Windows only: build `out` from the C# file `src`. Return an error text, or null when it worked. */
   compile?: (src: string, out: string) => string | null;
@@ -58,18 +60,19 @@ export interface WriteOptions extends LauncherInput {
 /** Writes the launcher folder. Returns warnings (empty when everything worked). */
 export function writeLaunchers(o: WriteOptions): string[] {
   const warnings: string[] = [];
+  const name = o.name ?? "gh";
   const f = launcherFiles(o);
   fs.mkdirSync(o.dir, { recursive: true });
   // The marker keeps the recorder's findRealGh from picking this folder as "the real gh".
   fs.writeFileSync(path.join(o.dir, MARKER), "sandbox gh launcher folder: never the real gh\n");
-  fs.writeFileSync(path.join(o.dir, "gh"), f.posix, { mode: 0o755 });
+  fs.writeFileSync(path.join(o.dir, name), f.posix, { mode: 0o755 });
   if (o.platform === "win32") {
-    fs.writeFileSync(path.join(o.dir, "gh.cmd"), f.windows);
-    const src = path.join(o.dir, "gh-shim.cs");
+    fs.writeFileSync(path.join(o.dir, `${name}.cmd`), f.windows);
+    const src = path.join(o.dir, `${name}-shim.cs`);
     fs.writeFileSync(src, winShimSource(o));
-    const err = o.compile ? o.compile(src, path.join(o.dir, "gh.exe")) : "no compiler given";
+    const err = o.compile ? o.compile(src, path.join(o.dir, `${name}.exe`)) : "no compiler given";
     fs.rmSync(src, { force: true });
-    if (err !== null) warnings.push(`could not build gh.exe (${err}); gh.cmd loses multi-line arguments, so the sandbox cannot start`);
+    if (err !== null) warnings.push(`could not build ${name}.exe (${err}); ${name}.cmd loses multi-line arguments, so the sandbox cannot start`);
   }
   return warnings;
 }

@@ -15,7 +15,8 @@ import { runSetupPreview } from "./preview.js";
 /** The shell to open: GOV_SANDBOX_SHELL if set, else PowerShell on Windows, else $SHELL, else sh. */
 export function shellFor(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): { cmd: string; args: string[] } {
   if (env.GOV_SANDBOX_SHELL) return { cmd: env.GOV_SANDBOX_SHELL, args: [] };
-  if (platform === "win32") return { cmd: "powershell.exe", args: ["-NoLogo"] };
+  // the prompt says "[sandbox]" (set here, not in a profile: a profile is a script and the default policy may refuse scripts)
+  if (platform === "win32") return { cmd: "powershell.exe", args: ["-NoLogo", "-NoExit", "-Command", "function prompt { \"[sandbox] $((Get-Location).Path)> \" }"] };
   return { cmd: env.SHELL || "/bin/sh", args: [] };
 }
 

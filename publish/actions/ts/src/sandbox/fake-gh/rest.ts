@@ -329,6 +329,25 @@ function issueList(c: Ctx): Out {
   return { json: rows, newline: true };
 }
 
+/** `gh search issues --repo o/n [--label l] [--state s] --json f -- "<words> in:body"`: this repository only, words matched in the body. */
+export function search(c: Ctx): Out {
+  if (c.a.positional[1] !== "issues") throw unsupported(`search ${c.a.positional[1] ?? ""}`.trim());
+  const { owner, name } = splitRepo(c.a.repo);
+  const r = mustRepo(c, owner, name);
+  if (!c.a.json) throw unsupported("search issues without --json");
+  const state = (first(c.a, "state") ?? "").toLowerCase();
+  const labels = c.a.values.label ?? [];
+  const limit = Number(first(c.a, "limit") ?? "30");
+  const words = (c.a.positional[2] ?? "").replace(/\bin:body\b/g, " ").split(/\s+/).filter(Boolean).map((w) => w.toLowerCase());
+  const rows = r.issues
+    .filter((i) => (!state || i.state.toLowerCase() === state) && labels.every((l) => i.labels.includes(l)))
+    .filter((i) => words.every((w) => `${i.title}\n${i.body}`.toLowerCase().includes(w)))
+    .sort((a, b) => b.number - a.number)
+    .slice(0, limit)
+    .map((i) => issueJson(r, i, c.a.json!));
+  return { json: rows, newline: true };
+}
+
 // ------------------------------------------------------------------------------------------------ pull requests
 export function pr(c: Ctx): Out {
   const sub = c.a.positional[1];

@@ -61,6 +61,8 @@ export function renderOrgConfig(example: string): string {
   const set = (k: string, v: string): void => { cfg = cfg.replace(new RegExp(`^${k}:.*$`, "m"), `${k}: "${v}"`); };
   set("org_name", "Acme"); set("org_short_name", "Acme"); set("org_slug", "ACME");
   set("org_repo_url", `https://github.com/${ORG}/${GOV_REPO}.git`); set("github_org", ORG); set("org_gov_repo", GOV_REPO);
+  // a vault is configured (on a name that never resolves), so gov's banner has no "vault not configured" warning to show
+  cfg = cfg.replace(/^(\s+vault:) ""/m, '$1 "https://vault.sandbox.invalid"');
   return cfg;
 }
 
@@ -141,6 +143,14 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
   };
   const warn = writeLaunchers({ nodePath: d.nodePath, entryPath: d.ghEntry, dir: l.bin, platform: d.platform, compile });
   if (warn.length) return warn.join("; ");
+  // `gov` itself on PATH inside the sandbox: the person types `gov ...` and gets THIS gov, with nothing defined by hand
+  if (d.govBin) {
+    const w2 = writeLaunchers({ nodePath: d.nodePath, entryPath: d.govBin, dir: l.bin, platform: d.platform, name: "gov", compile });
+    if (w2.length) return w2.join("; ");
+  }
+  // the shell's prompt says where you are (the sandbox's home is the shell's HOME, so these are read only inside it)
+  fs.writeFileSync(path.join(l.home, ".bashrc"), "PS1='[sandbox] \\w \\$ '\n");
+  fs.writeFileSync(path.join(l.home, ".zshrc"), "PROMPT='[sandbox] %~ %# '\n");
 
   // the governance repo: the framework content, configured for Acme, committed, pushed to a local bare repo
   const seed = path.join(l.root, "seed-gov");
@@ -199,10 +209,19 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
     rootEntries: fs.readdirSync(l.govRepo).filter((n) => n !== ".git"), next: 1, issues: [], prs: [], labels: [],
   });
 
+  // the practice project is already there, so `gov work` lists it the way it lists a real project
+  if (d.govBin) {
+    const seeded = d.exec(d.nodePath, [d.govBin, "project", PRACTICE_PROJECT, "--seed"], { cwd: l.home, env });
+    if (seeded.status !== 0) return `could not set up the practice project: ${(seeded.stderr || seeded.stdout).trim().split("\n").slice(-3).join(" ")}`;
+  }
+
   // the marker goes LAST: its presence means "a complete sandbox of ours"
   fs.writeFileSync(l.marker, JSON.stringify({ made: d.now(), gov: d.version }) + "\n");
   return null;
 }
+
+/** The project every new sandbox starts with. */
+export const PRACTICE_PROJECT = "Make the policy ours";
 
 export type Removed = { ok: true; existed: boolean } | { ok: false; why: string };
 
@@ -213,9 +232,14 @@ export type Removed = { ok: true; existed: boolean } | { ok: false; why: string 
 export function removeSandbox(l: Layout, ours = false): Removed {
   if (!fs.existsSync(l.root)) return { ok: true, existed: false };
   if (path.basename(l.root) !== ".gov-sandbox") return { ok: false, why: `${l.root} is not a sandbox folder` };
-  const looksOurs = ours || fs.existsSync(l.marker) || fs.existsSync(l.gitconfig) || fs.readdirSync(l.root).length === 0;
+  const shaped = ["home", "remotes", "state"].every((n) => fs.existsSync(path.join(l.root, n)));   // what a half-deleted sandbox of ours still looks like
+  const looksOurs = ours || fs.existsSync(l.marker) || fs.existsSync(l.gitconfig) || shaped || fs.readdirSync(l.root).length === 0;
   if (!looksOurs) return { ok: false, why: `${l.root} exists but gov did not make it (no ${MARKER_FILE}); nothing was deleted` };
   try {
+    // the marker goes LAST, so a delete that stops half way (a terminal sitting inside the folder) can be run again
+    for (const name of fs.readdirSync(l.root)) {
+      if (name !== MARKER_FILE) fs.rmSync(path.join(l.root, name), { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
     fs.rmSync(l.root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
   } catch (e) {
     return { ok: false, why: `could not delete ${l.root}: ${(e as Error).message}. Close any terminal or program using it and run the command again` };
