@@ -1,0 +1,78 @@
+name: hosted-runner-retry
+
+# Re-runs a node-ci run whose only problem is that GitHub never gave a job a machine (gadf#488).
+#
+# GitHub's hosted macOS (Apple-silicon) pool is often short. When it is, GitHub gives up on a queued
+# job after ~15 minutes and cancels it with the annotation "The job was not acquired by Runner of type
+# hosted even after multiple attempts". That is not a test result, but `gov-work (macos)` is a
+# required check on `main`, so it blocks the merge until someone re-runs it by hand. `timeout-minutes`
+# doesn't help: the cancel comes from GitHub, not from our limit.
+#
+# This workflow does the re-run for us, narrowly:
+#   - only when EVERY failed or cancelled job in the attempt carries that annotation (a real failure,
+#     or a timeout during the tests, is never retried: the author has to look at it);
+#   - at most 3 attempts in all (run_attempt 1 and 2 are retried; 3 is left as it is);
+#   - a run superseded by a newer commit (node-ci's concurrency cancel) has no such annotation, so it
+#     is left alone.
+#
+#   node-ci completes ──▶ any failed/cancelled job? ──no──▶ nothing
+#                               │yes
+#                               ▼
+#              all of them "not acquired by Runner"? ──no──▶ nothing (real failure)
+#                               │yes
+#                               ▼
+#                   run_attempt < 3 ? ──no──▶ nothing (give up; check stays red)
+#                               │yes
+#                               ▼
+#                  gh run rerun <run> --failed
+#
+# workflow_run always runs the DEFAULT branch's copy of this file with the base repo's token, so a pull
+# request (fork or not) can't change what it does. It checks out no code and runs none; it only reads
+# job results and asks GitHub to re-run them.
+
+on:
+  workflow_run:
+    workflows: [node-ci]
+    types: [completed]
+
+permissions:
+  actions: write   # gh run rerun
+  checks: read     # job annotations
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run jobs GitHub couldn't place on a machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          # jobs of THIS attempt that didn't pass (skipped and neutral are fine)
+          bad=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+                  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | "\(.id)\t\(.name)"')
+          if [ -z "$bad" ]; then echo "no failed or cancelled jobs in attempt $ATTEMPT"; exit 0; fi
+
+          unplaced=0; other=0
+          while IFS=$'\t' read -r id name; do
+            if gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' \
+                 | grep -q "was not acquired by Runner"; then
+              echo "unplaced: $name"; unplaced=$((unplaced + 1))
+            else
+              echo "real result: $name"; other=$((other + 1))
+            fi
+          done <<< "$bad"
+
+          if [ "$other" -gt 0 ]; then
+            echo "::notice::not retrying run $RUN_ID: $other job(s) failed for a real reason"
+            exit 0
+          fi
+          echo "::notice::re-running run $RUN_ID (attempt $ATTEMPT → $((ATTEMPT + 1))): $unplaced job(s) never got a hosted machine"
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
