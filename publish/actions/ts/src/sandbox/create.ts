@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { setupTokenValues, substituteTokens, PER_PROJECT_TOKENS } from "../setup/create.js";
 import { demoRuleRows, withDemoClause } from "./demo-rule.js";
+import { withAuthorizedAgents, type ApprovedAgent } from "../config/approved-agents.js";
 import { createNodeRegistryStore } from "../resolve/registry-store.js";
 import { upsertHome } from "../resolve/registry.js";
 import { writeLaunchers } from "./fake-gh/launcher.js";
@@ -35,6 +36,8 @@ export interface CreateDeps {
   readonly version: string;
   /** This gov's own entry (cli/bin.js): the sandbox renders the practice rule into the agent files with it. */
   readonly govBin?: string;
+  /** The AI agents chosen in the setup preview; recorded in policies/governance.yaml. */
+  readonly agents?: readonly ApprovedAgent[];
 }
 
 export type Built = { ok: true } | { ok: false; why: string };
@@ -136,7 +139,8 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
   const example = path.join(seed, "org-config.example.yaml");
   fs.writeFileSync(path.join(seed, "org-config.yaml"), renderOrgConfig(fs.readFileSync(example, "utf8")));
   const gov = path.join(seed, "policies", "governance.yaml");
-  fs.writeFileSync(gov, renderGovernance(fs.readFileSync(gov, "utf8")));
+  const governance = renderGovernance(fs.readFileSync(gov, "utf8"));
+  fs.writeFileSync(gov, d.agents ? withAuthorizedAgents(governance, d.agents) ?? governance : governance);
   const orgText = fs.readFileSync(path.join(seed, "org-config.yaml"), "utf8");
   fillTokens(seed, setupTokenValues(orgText, fs.readFileSync(gov, "utf8"), d.now().slice(0, 10)));
   // the practice rule: a clause in the policy prose and the row that binds it to the `gov close` gate

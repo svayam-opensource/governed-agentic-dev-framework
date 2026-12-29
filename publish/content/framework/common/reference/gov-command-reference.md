@@ -178,7 +178,7 @@ gov org add acme --home ~/.gov/acme/gov_repo
 practice gov on this machine with no GitHub, no account and no token
 
 ```text
-gov sandbox <start|status|approve|reset|exit> [--no-shell] [<pull-request-number>]
+gov sandbox <start|status|approve|reset|exit> [--no-shell] [--no-preview] [<pull-request-number>]
 ```
 
 **Where.** anywhere — it needs only git
@@ -194,6 +194,7 @@ gov sandbox <start|status|approve|reset|exit> [--no-shell] [<pull-request-number
 | flag | what it does |
 | --- | --- |
 | `--no-shell` | start/reset: create the sandbox but do not open a shell (for scripts and tests) |
+| `--no-preview` | start: skip the setup preview (the questions are also skipped when there is no terminal) |
 
 **Examples**
 

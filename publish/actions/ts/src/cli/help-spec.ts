@@ -89,10 +89,13 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   {
     name: "sandbox", audience: "you",
     summary: "practice gov on this machine with no GitHub, no account and no token",
-    usage: "<start|status|approve|reset|exit> [--no-shell] [<pull-request-number>]",
+    usage: "<start|status|approve|reset|exit> [--no-shell] [--no-preview] [<pull-request-number>]",
     where: "anywhere — it needs only git",
     args: [{ name: "<start|reset|exit>", what: "start: create the practice organization Acme and open a shell inside it · status: where the tour has got and what to type next · approve: the practice Check Owner approves the open governance pull request and it is merged · reset: delete it and create it again · exit: delete it" }],
-    flags: [{ name: "--no-shell", what: "start/reset: create the sandbox but do not open a shell (for scripts and tests)" }],
+    flags: [
+      { name: "--no-shell", what: "start/reset: create the sandbox but do not open a shell (for scripts and tests)" },
+      { name: "--no-preview", what: "start: skip the setup preview (the questions are also skipped when there is no terminal)" },
+    ],
     examples: ["gov sandbox start", "gov sandbox status", "gov sandbox approve", "gov sandbox exit"],
     changes: "creates ~/.gov-sandbox (and only that): a git config, local repositories, a fake gh and the practice organization Acme. Your real ~/.gov, git config and GitHub are never read or written. `exit` deletes the folder",
     exit: EXIT_USUAL,

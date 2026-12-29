@@ -14,6 +14,7 @@ import { createSandbox, removeSandbox, type CreateDeps, type Exec } from "./crea
 import { sandboxEnv } from "./env.js";
 import { layoutAt, layoutOf, type Layout } from "./layout.js";
 import { approve, status, type ApproveDeps } from "./approve.js";
+import type { ApprovedAgent } from "../config/approved-agents.js";
 
 export interface SandboxDeps {
   readonly realHome: string;
@@ -29,6 +30,8 @@ export interface SandboxDeps {
   readonly ghEntry: string;
   /** This gov's own entry (cli/bin.js). */
   readonly govBin?: string;
+  /** The AI agents chosen in the setup preview, if one was shown. */
+  readonly agents?: readonly ApprovedAgent[];
   readonly version: string;
   readonly now: () => string;
   /** Open a shell in the sandbox environment and wait for it; returns its exit code. */
@@ -36,7 +39,7 @@ export interface SandboxDeps {
 }
 
 const TAG = "SANDBOX";
-const USAGE = "usage: gov sandbox <start|status|approve|reset|exit> [--no-shell] [<pull-request-number>]";
+const USAGE = "usage: gov sandbox <start|status|approve|reset|exit> [--no-shell] [--no-preview] [<pull-request-number>]";
 
 export function runSandboxCommand(argv: readonly string[], d: SandboxDeps): number {
   const sub = argv[1];
@@ -77,7 +80,7 @@ function make(d: SandboxDeps, l: Layout, say: (s: string) => void, warn: (s: str
     say("creating the practice organization Acme. This takes a few seconds.");
     const deps: CreateDeps = {
       layout: l, contentDir: content.contentDir, nodePath: d.nodePath, ghEntry: d.ghEntry, platform: d.platform,
-      baseEnv: d.env, exec: d.exec, now: d.now, version: d.version, ...(d.govBin ? { govBin: d.govBin } : {}),
+      baseEnv: d.env, exec: d.exec, now: d.now, version: d.version, ...(d.govBin ? { govBin: d.govBin } : {}), ...(d.agents ? { agents: d.agents } : {}),
     };
     const r = createSandbox(deps);
     if (!r.ok) { warn(`could not create the sandbox: ${r.why}`); warn("nothing was left behind."); return false; }
