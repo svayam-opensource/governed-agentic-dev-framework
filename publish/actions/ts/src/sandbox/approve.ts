@@ -83,6 +83,10 @@ export function approve(d: ApproveDeps, wanted: number | null): Done {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 
+  // what the person's own machine does after a merge on GitHub: pull. The governance clone's `main` is what `gov close` judges by.
+  const pulled = git(d, ["pull", "-q", "--ff-only", "origin", pr.base], l.govRepo);
+  if (pulled !== null && /^git /.test(pulled)) return { ok: false, why: `the pull request was merged, but your governance clone could not be brought up to date: ${pulled}` };
+
   const at = d.now();
   w.updateRepo(ORG, GOV_REPO, (r) => {
     const p = r.prs.find((x) => x.number === pr.number)!;
@@ -94,6 +98,7 @@ export function approve(d: ApproveDeps, wanted: number | null): Done {
   return { ok: true, lines: [
     `${CHECK_OWNER} (the Check Owner) approved pull request #${pr.number} at ${sha.trim().slice(0, 7)}.`,
     `A person merged it into ${pr.base}. (In real life that is you, in GitHub: gov never merges a governance pull request itself.)`,
+    `Your governance clone is up to date with ${pr.base} (in real life: \`git pull\` there), so what the pull request changed now governs.`,
     "Next: run `gov close` again, and the project is archived.",
   ] };
 }
@@ -116,12 +121,14 @@ export function status(d: ApproveDeps): Done {
   const prs = repo?.prs ?? [];
   for (const p of prs) lines.push(`pull request #${p.number} (${p.head} → ${p.base}): ${p.state === "MERGED" ? "approved and merged" : isApproved(p) ? "approved" : p.state === "OPEN" ? "open, waiting for approval" : "closed"}`);
   const open = prs.find((p) => p.state === "OPEN");
+  const unarchived = prs.some((p) => p.state === "MERGED" && !archived(d, p.head));
+  const todo = projects.filter((p) => !p.closed);
   let next: string;
-  if (open) next = "gov sandbox approve";
-  else if (prs.length > 0 && prs.every((p) => p.state === "MERGED" && archived(d, p.head)) && projects.length > 0 && projects.every((p) => p.closed)) next = "done. The project is closed and archived. `gov sandbox reset` starts over, `gov sandbox exit` deletes the sandbox.";
-  else if (prs.length > 0) next = "gov close   (again, to archive the project)";
-  else if (projects.length === 0) next = "gov project \"Make the policy ours\" --seed";
-  else next = "gov work   (pick the project, then ask the agent: \"add 'Acme' to the policy title, then close the project\")";
+  if (open) next = "gov sandbox approve   (the practice Check Owner approves and merges pull request #" + open.number + ")";
+  else if (unarchived) next = "gov close   (again, to archive the project)";
+  else if (todo.length === 0 && projects.length > 0) next = "done. Both projects are closed. `gov sandbox reset` starts over, `gov sandbox exit` deletes the sandbox.";
+  else if (todo[0]?.number === 1 || projects.length === 0) next = "gov work   (open the project, then ask the agent: \"write a rule: a project is closed only after knowledge/review-note.md exists; run gov rules propose; close the project\")";
+  else next = "gov work   (start \"Update the user guide\", ask the agent to fix a typo and close it. The rule you wrote will stop it until there is a review note)";
   lines.push(`next: ${next}`);
   return { ok: true, lines };
 }

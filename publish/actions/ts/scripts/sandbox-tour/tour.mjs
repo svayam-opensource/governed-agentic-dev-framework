@@ -53,37 +53,68 @@ const inEnv = sandboxEnv(l, outerEnv, process.platform);   // what the sandbox's
 const gov = (args, cwd = l.home, env = inEnv) => run(process.execPath, [BIN, ...args], { cwd, env, input: "", timeout: 300000 });
 const git = (cwd, ...a) => { const r = run("git", a, { cwd, env: inEnv }); if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`); return r.stdout; };
 
-let issueUrl = "";
-const work = () => path.join(l.orgDir, "projects", "PRJ-1-make-the-policy-ours", "gov_repo");
+const projDir = (n, slug) => path.join(l.orgDir, "projects", `PRJ-${n}-${slug}`, "gov_repo");
+const A = () => projDir(1, "make-the-policy-ours");
+const C = () => projDir(2, "update-the-user-guide");
+const url = {};
+const issue = (key, dir, title) => () => { const r = gov(["issue", "--title", title], dir()); url[key] = (r.stdout.match(/https:\/\/\S+\/issues\/\d+/) ?? [])[0]; return r; };
+const commitPush = (dir, msg) => () => {
+  git(dir(), "add", "-A"); git(dir(), "commit", "-q", "-m", msg);
+  const b = git(dir(), "branch", "--show-current").trim();
+  git(dir(), "push", "-q", "-u", "origin", b);
+  return { status: 0, stdout: `pushed ${b}\n`, stderr: "" };
+};
+const edit = (text, fn) => () => { fn(); return { status: 0, stdout: `${text}\n`, stderr: "" }; };
+/** a step that must FAIL, with this text in its output (the policy doing its job) */
+const mustBlock = (args, dir, text) => () => {
+  const r = gov(args(), dir());
+  const said = r.stdout + r.stderr;
+  return { ...r, status: r.status !== 0 && said.includes(text) ? 0 : 1, stdout: said, stderr: "" };
+};
+const mustSay = (args, re, dir) => () => { const r = gov(args, dir ? dir() : undefined); if (!re.test(r.stdout + r.stderr)) r.status = 1; return r; };
+
 const steps = [
   ["gov sandbox start --no-shell", () => gov(["sandbox", "start", "--no-shell"], fakeReal, outerEnv)],
   ["gov sandbox status", () => gov(["sandbox", "status"])],
-  ["gov list (the practice project is already there)", () => { const r = gov(["list"]); if (!/PRJ-1 · Make the policy ours/.test(r.stdout + r.stderr)) { r.status = 1; } return r; }],
-  ["gov work (join, no launch)", () => gov(["work", "--project=PRJ-1", "--no-launch"])],
-  ["gov issue", () => { const r = gov(["issue", "--title", "Put our name on the policy"], work()); issueUrl = (r.stdout.match(/https:\/\/\S+\/issues\/\d+/) ?? [])[0]; return r; }],
-  ["gov task", () => gov(["task", issueUrl], work())],
-  ["edit the title page", () => {
-    const f = path.join(work(), "policies", "policy-document.yaml");
-    fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace('title: "Development and Operations Policy"', 'title: "Acme Development and Operations Policy"'));
-    // the practice rule GOV-ACME-002: a project closes only with a review note in its knowledge folder
-    const kd = path.join(work(), "projects", "PRJ-1-make-the-policy-ours", "knowledge");
-    fs.mkdirSync(kd, { recursive: true });
-    fs.writeFileSync(path.join(kd, "review-note.md"), "# Review note\n\nThe policy now carries our name.\n");
-    return { status: 0, stdout: "title page edited, review note written\n", stderr: "" };
-  }],
-  ["gov rules propose", () => gov(["rules", "propose"], work())],
-  ["commit + push", () => {
-    git(work(), "add", "-A"); git(work(), "commit", "-q", "-m", "Put our name on the policy");
-    const b = git(work(), "branch", "--show-current").trim();
-    git(work(), "push", "-q", "-u", "origin", b);
-    return { status: 0, stdout: `pushed ${b}\n`, stderr: "" };
-  }],
-  ["gov merge", () => gov(["merge", issueUrl], work())],
-  ["gov close", () => gov(["close", issueUrl], work())],
-  ["gov sandbox status (a pull request waits)", () => gov(["sandbox", "status"])],
+  ["gov list (the practice projects are there)", mustSay(["list"], /PRJ-1 · Make the policy ours[\s\S]*Update the user guide/)],
+  ["gov rules report (no organization rule yet)", mustSay(["rules", "report"], /0 organization/)],
+
+  // PART 1 - project A: the learner writes the organization's first rule
+  ["A: gov work", () => gov(["work", "--project=PRJ-1", "--no-launch"])],
+  ["A: gov issue", issue("a", A, "Our first rule")],
+  ["A: gov task", () => gov(["task", url.a], A())],
+  ["A: write the clause", edit("clause 9 written", () => fs.appendFileSync(path.join(A(), "policies", "org-policy.md"),
+    "\n## 9. Review note\n\nA project is closed only after its knowledge folder holds a short review note: `knowledge/review-note.md`.\n"))],
+  ["A: gov rules propose (the practice model reads it)", mustSay(["rules", "propose"], /added 1/, A)],
+  ["A: commit + push", commitPush(A, "Our first rule")],
+  ["A: gov merge", () => gov(["merge", url.a], A())],
+  ["A: gov close (opens the policy pull request)", () => gov(["close", url.a], A())],
+  ["gov sandbox status (a pull request waits)", mustSay(["sandbox", "status"], /next: gov sandbox approve/)],
   ["gov sandbox approve", () => gov(["sandbox", "approve"])],
-  ["gov close (again: archive the branch)", () => gov(["close", issueUrl], work())],
-  ["gov sandbox status (archived: done)", () => { const r = gov(["sandbox", "status"]); if (!/next: done/.test(r.stdout)) r.status = 1; return r; }],
+  ["A: gov close (again: archive)", () => gov(["close", url.a], A())],
+  ["gov rules report (one organization rule now)", mustSay(["rules", "report"], /1 organization/)],
+
+  // PART 2 - project C: ordinary work, and the learner's own rule stops it
+  ["C: gov work --seed (starts the second project, on the governance as it is now)", () => gov(["work", "--project=PRJ-2", "--seed", "--no-launch"])],
+  ["C: gov issue", issue("c", C, "Fix a typo in the user guide")],
+  ["C: gov task", () => gov(["task", url.c], C())],
+  ["C: edit the user guide", edit("user guide edited", () => fs.appendFileSync(path.join(C(), "README.md"), "\nA small fix.\n"))],
+  ["C: commit + push", commitPush(C, "Fix a typo")],
+  ["C: gov merge", () => gov(["merge", url.c], C())],
+  ["C: gov close is BLOCKED by GOV-ACME-001", mustBlock(() => ["close", url.c], C, "GOV-ACME-001")],
+  ["C: gov issue (the review note)", issue("n", C, "Write the review note")],
+  ["C: gov task (the review note)", () => gov(["task", url.n], C())],
+  ["C: write the review note", edit("review note written", () => {
+    const kd = path.join(C(), "projects", "PRJ-2-update-the-user-guide", "knowledge");
+    fs.mkdirSync(kd, { recursive: true });
+    fs.writeFileSync(path.join(kd, "review-note.md"), "# Review note\n\nChecked.\n");
+  })],
+  ["C: commit + push (the note)", commitPush(C, "Write the review note")],
+  ["C: gov merge (the note)", () => gov(["merge", url.n], C())],
+  ["C: gov close passes now", () => gov(["close", url.c], C())],
+  ["gov sandbox approve (the close pull request)", () => gov(["sandbox", "approve"])],
+  ["C: gov close (again: archive)", () => gov(["close", url.c], C())],
+  ["gov sandbox status (done)", mustSay(["sandbox", "status"], /next: done/)],
   ["gov sandbox exit", () => gov(["sandbox", "exit"], fakeReal, outerEnv)],
 ];
 let ok = true;

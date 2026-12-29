@@ -9,7 +9,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { setupTokenValues, substituteTokens, PER_PROJECT_TOKENS } from "../setup/create.js";
-import { demoRuleRows, withDemoClause } from "./demo-rule.js";
 import { withAuthorizedAgents, type ApprovedAgent } from "../config/approved-agents.js";
 import { createNodeRegistryStore } from "../resolve/registry-store.js";
 import { upsertHome } from "../resolve/registry.js";
@@ -163,12 +162,8 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
   fs.writeFileSync(gov, d.agents ? withAuthorizedAgents(governance, d.agents) ?? governance : governance);
   const orgText = fs.readFileSync(path.join(seed, "org-config.yaml"), "utf8");
   fillTokens(seed, setupTokenValues(orgText, fs.readFileSync(gov, "utf8"), d.now().slice(0, 10)));
-  // the practice rule: a clause in the policy prose and the row that binds it to the `gov close` gate
-  const policyFile = path.join(seed, "policies", "org-policy.md");
-  const policy = withDemoClause(fs.readFileSync(policyFile, "utf8"));
-  fs.writeFileSync(policyFile, policy);
-  const rulesFile = path.join(seed, "policies", "rules", "rules.yaml");
-  fs.writeFileSync(rulesFile, demoRuleRows(policy, fs.readFileSync(path.join(seed, "policies", "VERSION"), "utf8").trim(), d.now().slice(0, 10)));
+  // NO rules are shipped: the organization's rules come from its own prose (the seeded rules.yaml is empty by design),
+  // and the learner writes the first one in the first project, then meets it in the second.
   fs.mkdirSync(path.dirname(l.bareGovRepo), { recursive: true });
   const steps: Array<[string[], string | undefined]> = [
     [["init", "-q", "--bare", "-b", "main", l.bareGovRepo], l.root],
@@ -211,8 +206,12 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
 
   // the practice project is already there, so `gov work` lists it the way it lists a real project
   if (d.govBin) {
-    const seeded = d.exec(d.nodePath, [d.govBin, "project", PRACTICE_PROJECT, "--seed"], { cwd: l.home, env });
-    if (seeded.status !== 0) return `could not set up the practice project: ${(seeded.stderr || seeded.stdout).trim().split("\n").slice(-3).join(" ")}`;
+    // the first is seeded (ready to work in); the second only has its board, so `gov work` seeds it later, from the
+    // governance as it is THEN: a rule the learner writes in the first project is already there when the second starts
+    for (const [name, seed] of [[PRACTICE_PROJECT, true], [SECOND_PROJECT, false]] as const) {
+      const made = d.exec(d.nodePath, [d.govBin, "project", name, ...(seed ? ["--seed"] : [])], { cwd: l.home, env });
+      if (made.status !== 0) return `could not set up the practice project "${name}": ${(made.stderr || made.stdout).trim().split("\n").slice(-3).join(" ")}`;
+    }
   }
 
   // the marker goes LAST: its presence means "a complete sandbox of ours"
@@ -222,6 +221,8 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
 
 /** The project every new sandbox starts with. */
 export const PRACTICE_PROJECT = "Make the policy ours";
+/** The second practice project: ordinary work that the learner's own rule then governs. */
+export const SECOND_PROJECT = "Update the user guide";
 
 export type Removed = { ok: true; existed: boolean } | { ok: false; why: string };
 

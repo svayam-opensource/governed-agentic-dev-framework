@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Svayam Infoware Pvt. Ltd.
-/** The practice rule and the filled-in tokens of the seeded governance repo, judged by gov's own commands. */
+/** What a new sandbox starts with: no rules of its own, the filled-in tokens, two practice projects, judged by gov's own commands. */
 import { expect } from "chai";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -8,12 +8,10 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runSandboxCommand, type SandboxDeps } from "../../src/sandbox/command.js";
-import { DEMO_RULE_ID, demoRuleRows, withDemoClause } from "../../src/sandbox/demo-rule.js";
 import { fillTokens } from "../../src/sandbox/create.js";
 import { sandboxEnv } from "../../src/sandbox/env.js";
 import { layoutOf } from "../../src/sandbox/layout.js";
 import { leftoverTokens } from "../../src/setup/create.js";
-import { policySections } from "../../src/rules/checks/sections.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CONTENT = path.resolve(ROOT, "..", "..", "content");
@@ -27,28 +25,7 @@ const exec: SandboxDeps["exec"] = (cmd, args, o) => {
   return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 };
 
-describe("the practice rule: pure parts", () => {
-  const policy = "# P\n\n## 1. About\n\ntext\n";
-  it("adds a numbered section 9 and a row whose sha is that section's sha", () => {
-    const text = withDemoClause(policy);
-    const sec = policySections(text).find((s) => s.section === "9")!;
-    expect(sec.text).to.contain("BRNCH-");
-    const rows = demoRuleRows(text, "1.0.0", "2026-01-01");
-    expect(rows).to.contain(`id: ${DEMO_RULE_ID}`).and.contain(`sha: "${sec.sha}"`)
-      .and.contain("resource: gov.verb, event: close").and.contain("gov-builtin/naming");
-  });
-  it("the second practice rule asks for a review note at close, and its sha is the sha of section 10", () => {
-    const text = withDemoClause(policy);
-    const sec = policySections(text).find((s) => s.section === "10")!;
-    const rows = demoRuleRows(text, "1.0.0", "2026-01-01");
-    expect(rows).to.contain("id: GOV-ACME-002").and.contain(`sha: "${sec.sha}"`)
-      .and.contain("gov-builtin/file-required").and.contain("knowledge/review-note.md");
-  });
-  it("a changed clause no longer matches the row (so the sha really is bound to the text)", () => {
-    const rows = demoRuleRows(withDemoClause(policy), "1.0.0", "2026-01-01");
-    const changed = withDemoClause(policy).replace("BRNCH-", "XXXX-");
-    expect(policySections(changed).find((s) => s.section === "9")!.sha).not.to.equal(/sha: "(\w+)"/.exec(rows)![1]);
-  });
+describe("seeded sandbox: pure parts", () => {
   it("fillTokens fills the tokens of text files, leaves per-project tokens, and does not touch other files", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tok-"));
     try {
@@ -61,7 +38,7 @@ describe("the practice rule: pure parts", () => {
   });
 });
 
-describe("the practice rule, in a started sandbox, judged by gov itself", function () {
+describe("a started sandbox, judged by gov itself", function () {
   this.timeout(180000);
   before(function () { if (!fs.existsSync(GOV_BIN)) this.skip(); /* needs the tsc output */ });
   let home = "";
@@ -85,17 +62,20 @@ describe("the practice rule, in a started sandbox, judged by gov itself", functi
     return spawnSync(process.execPath, [GOV_BIN, ...args], { cwd: l.govRepo, env, encoding: "utf8" });
   };
 
-  it("gov counts one organization rule in force, and shows it bound to the close gate", () => {
+  it("starts with NO organization rule: the learner writes the first one (the seeded rules.yaml is empty by design)", () => {
     const l = start();
-    expect(gov(l, ["rules", "report"]).stdout).to.match(/2 organization/);
-    const show = gov(l, ["rules", "show", DEMO_RULE_ID]);
-    expect(show.stdout).to.match(/in force/).and.match(/gov-builtin\/naming on gov\.verb close/);
+    expect(gov(l, ["rules", "report"]).stdout).to.match(/0 organization/);
   });
   it("the rendered agent files are committed: `gov rules check` is clean and the working tree has nothing to commit", () => {
     const l = start();
     expect(gov(l, ["rules", "check"]).stdout).to.match(/every generated file matches the rule stores/);
     const env = sandboxEnv(l, process.env, process.platform);
     expect(exec("git", ["status", "--porcelain"], { cwd: l.govRepo, env }).stdout.trim()).to.equal("");
+  });
+  it("gov list shows the first practice project, and the second one is there to be started", () => {
+    const l = start();
+    const out = gov(l, ["list"]).stdout;
+    expect(out).to.contain("PRJ-1 · Make the policy ours").and.contain("Update the user guide");
   });
   it("no `<TOKEN>` is left in the seeded policy files (except per-project ones)", () => {
     const l = start();
