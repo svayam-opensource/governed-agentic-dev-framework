@@ -13,6 +13,11 @@ import { signalCommand } from "./signal-verb.js";
 import { repoNameFromUrl } from "../lifecycle/repo.js";
 import { placeDir } from "./place-dir.js";
 import { projectCommand } from "./project-verb.js";
+import { startFromIssues, workPositional } from "./work-from-issues.js";
+import { offerClose } from "./offer-close.js";
+import { looksLikeIssueRefs } from "../project/start-from-issues.js";
+import { createGovProject } from "../project/create.js";
+import { boardListsAnchor } from "../project/board-wait.js";
 import * as path from "node:path";
 import * as os from "node:os";
 import * as fsSync from "node:fs";
@@ -32,6 +37,7 @@ import { log, closeLog, cacheLogin, cachedLogin, phase } from "../log.js";
 import { readExistingOrgConfig, deriveOrgConfig } from "../setup/setup.js";
 import { parseTarget, preflight as createPreflight, explainFailure, findExistingGovernanceRepo, waitForTemplateContent, canAdoptExisting, archivePathFor, INHERITED_DIRS, cleanSlateEntries, strayRootEntries, PER_PROJECT_TOKENS, setupTokenValues, renderManifest, selectSetupContent, substituteTokens, leftoverTokens, type CreateIo, type ManifestLine } from "../setup/create.js";
 import { runMenu, type MenuContext, type MenuHandlers } from "./menu.js";
+import { askWorkStart } from "./menu-work-start.js";
 import { realTerminalFor } from "./real-tty.js";
 import { vscodeCli } from "./agent-ways.js";
 
@@ -2674,8 +2680,9 @@ export async function runWork(argv: readonly string[]): Promise<number> {
     return 1;
   }
   // A positional project id still works (`gov work PRJ-43-…`), because it did before and breaking it would
-  // buy nothing; `--project` is the pattern form.
-  const positional = argv.slice(1).find((a) => !a.startsWith("--"));
+  // buy nothing; `--project` is the pattern form. The value of a flag that takes one is never the positional
+  // (`--issues 'label:bug'` once read its query as a project pattern).
+  const positional = workPositional(argv.slice(1));
   const pattern = flagOf("project") ?? positional;
   const agent = flagOf("agent");
   const current = projectFromPath(deps.config.agentWorkRoot, process.cwd(), path.sep);
@@ -2683,9 +2690,30 @@ export async function runWork(argv: readonly string[]): Promise<number> {
   // Prompts and progress go to STDERR; stdout is reserved for `--print-prompt`'s single line.
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   const prompt = (q: string): Promise<string> => new Promise((res) => rl.question(askLine(q), res));
+  const flowDeps = { ...deps, prompt, print: (l: string) => process.stderr.write(`${l}\n`), color: stderrColor(), ask: askFns(rl, prompt) };
+
+  // `gov work <issue-ref>[,…]` — start from issues (gadf#479). Told from a project id by the work tracker itself
+  // (`parseItemRef`), so a tracker other than GitHub brings its own reference forms.
+  // `--issues '<query>'`, `--parent <ref>` and `--pick` name the issues another way (slice 3).
+  const query = flagOf("issues"), parent = flagOf("parent"), pick = argv.includes("--pick");
+  const byFlag = query !== undefined || parent !== undefined || pick || argv.includes("--issues") || argv.includes("--parent");
+  const home = resolveHomeConfig({});
+  if (typeof home !== "number" && !flagOf("project") && (byFlag || positional)) {
+    const tracker = pickAdapter(builtInProviders, "workTracker", home.config.adapters.workTracker);
+    const refs = !byFlag && positional && tracker.parseItemRef && looksLikeIssueRefs(positional, tracker.parseItemRef.bind(tracker), home.config.githubOrg) ? positional : undefined;
+    if (byFlag || refs !== undefined) {
+      // A flag given with no value (`--issues` at the end) is passed on as empty, so the executor names what is missing.
+      const naming = { ...(refs !== undefined ? { refs } : {}), ...(byFlag && positional ? { refs: positional } : {}),
+        ...(argv.includes("--issues") || query !== undefined ? { query: query ?? "" } : {}),
+        ...(argv.includes("--parent") || parent !== undefined ? { parent: parent ?? "" } : {}), ...(pick ? { pick } : {}) };
+      try { return await runStartFromIssues(tracker, home.config, flowDeps, naming, argv, flagOf, agent, interactive); }
+      finally { rl.close(); }
+    }
+  }
+
   try {
     return await runWorkFlow(
-      { ...deps, prompt, print: (l) => process.stderr.write(`${l}\n`), color: stderrColor(), ask: askFns(rl, prompt) },
+      flowDeps,
     {
       ...(pattern ? { projectPattern: pattern } : {}),
       ...(agent ? { agent: agent as AgentKind } : {}),
@@ -2703,6 +2731,71 @@ export async function runWork(argv: readonly string[]): Promise<number> {
       },
     );
   } finally { rl.close(); }
+}
+
+/**
+ * `gov work <issue-ref>[,…]` wired to the real ports (gadf#479). The executor is `work-from-issues.ts`; everything
+ * here is a function it calls: the org's tracker and vcs from the adapter registry, `gov project`'s creation, the
+ * work flow itself (seed / join / launch) and `gov task` run inside the project folder.
+ */
+async function runStartFromIssues(
+  tracker: ReturnType<typeof pickAdapter<"workTracker">>,
+  config: ReturnType<typeof parseOrgConfig>,
+  flowDeps: Parameters<typeof runWorkFlow>[0],
+  naming: Pick<Parameters<typeof startFromIssues>[1], "refs" | "query" | "parent" | "pick">,
+  argv: readonly string[],
+  flagOf: (name: string) => string | undefined,
+  agent: string | undefined,
+  interactive: boolean,
+): Promise<number> {
+  const env = {
+    tracker,
+    vcs: pickAdapter(builtInProviders, "vcs", config.adapters.vcs),
+    owner: config.githubOrg,
+    govRepo: { owner: config.githubOrg, name: config.workspaceRepo },
+    defaultCodeBranch: config.defaultCodeBranch,
+  };
+  const ownerField = flowDeps.config.ownerField ?? "organization";
+  const name = flagOf("name");
+  return startFromIssues({
+    tracker,
+    org: config.githubOrg,
+    governedOwners: (b) => {
+      const a = flowDeps.anchor.find({ owner: b.owner, ownerField, number: b.number }, config.workspaceRepo);
+      return a ? [...a.assignees] : null;
+    },
+    canWriteBoard: flowDeps.canWriteBoard,
+    createProject: (req) => createGovProject(env, req),
+    boardReady: (made) => boardListsAnchor(env, made.created),
+    openProject: async ({ boardNumber, seed, launch }) => {
+      let projectDir: string | undefined;
+      const code = await runWorkFlow(flowDeps, {
+        projectPattern: `^PRJ-${boardNumber}-`,
+        ...(agent ? { agent: agent as AgentKind } : {}),
+        ...pickerSettingsFromPreferences(loadPreferences().prefs),
+        ...agentAskFromPreferences(loadPreferences().prefs),
+        seedOk: seed,
+        noLaunch: !launch,
+        interactive,
+        onOutcome: (o) => { if (o.kind === "ready") projectDir = o.projectDir; },
+      });
+      return { code, ...(projectDir ? { projectDir } : {}) };
+    },
+    // `gov task` resolves its project from the folder it runs in — the project's workspace clone.
+    runTask: async (projectDir, urls) => {
+      const was = process.cwd();
+      try { process.chdir(path.join(projectDir, config.workspaceRepo)); return await main(["task", urls.join(",")]); }
+      finally { process.chdir(was); }
+    },
+    print: flowDeps.print,
+    prompt: flowDeps.prompt,
+  }, {
+    ...naming,
+    ...(name ? { name } : {}),
+    yes: argv.includes("--yes"),
+    noLaunch: argv.includes("--no-launch"),
+    interactive,
+  });
 }
 
 /** The usage line for a preferences subcommand, with the settings listed under it. */
@@ -2768,8 +2861,20 @@ export async function runMainMenu(): Promise<number> {
       // second one inside the agent install lost the race on a real walk while the direct
       // `gov work` path happened to survive it. Whoever owns the terminal does the asking.
       // PROJECT context → Work continues THIS project, as the menu line says (a walk, 2026-09-22).
-      return runWorkFlow({ ...workDeps, prompt: io.prompt, print: io.print, ask: io.ask },
-        { ...(ctx.mode === "project" && ctx.project ? { currentProject: ctx.project } : {}), ...pickerSettingsFromPreferences(loadPreferences().prefs), ...agentAskFromPreferences(loadPreferences().prefs) });
+      const flowDeps = { ...workDeps, prompt: io.prompt, print: io.print, ask: io.ask };
+      const current = ctx.mode === "project" && ctx.project ? ctx.project : undefined;
+      // START FROM ISSUES, from the menu too (gadf#479): asked first, Enter keeps what Work always did. Offered only
+      // when the org's work tracker can read issue references — the executor needs nothing else to begin.
+      const home = resolveHomeConfig({});
+      const tracker = typeof home === "number" ? null : pickAdapter(builtInProviders, "workTracker", home.config.adapters.workTracker);
+      if (tracker?.parseItemRef && typeof home !== "number") {
+        const how = await askWorkStart(io, current);
+        if (how.kind === "back") return 0;
+        if (how.kind === "issues") return runStartFromIssues(tracker, home.config, flowDeps, how.naming, [], () => undefined, undefined, true);
+        if (!how.current) return runWorkFlow(flowDeps, { ...pickerSettingsFromPreferences(loadPreferences().prefs), ...agentAskFromPreferences(loadPreferences().prefs) });
+      }
+      return runWorkFlow(flowDeps,
+        { ...(current ? { currentProject: current } : {}), ...pickerSettingsFromPreferences(loadPreferences().prefs), ...agentAskFromPreferences(loadPreferences().prefs) });
     },
     switchOrg: (org) => runAny(["org", "use", org]),
     listOrgs: () => { try { return createNodeRegistryStore().readHomes(); } catch { return []; } },
@@ -3678,7 +3783,21 @@ export function main(argv: readonly string[], now: string = new Date().toISOStri
     const rest = result.perform;
     return rest().then(print, (e: unknown) => print({ code: 1, lines: [`gov ${parsed.command}: ${(e as Error)?.message ?? String(e)}`] }));
   }
-  return print(result);
+  const code = print(result);
+  // `gov merge` landed a task: a project started from issues is offered its close when its work is done
+  // (gadf#479 slice 4). The router may not ask; this layer may. The merge's own exit code stands unless close ran.
+  if (result.followUp?.kind === "offer-close" && code === 0) {
+    const board = { owner: config.githubOrg, number: result.followUp.boardNumber };
+    return offerClose({
+      tracker: pickAdapter(builtInProviders, "workTracker", config.adapters.workTracker),
+      anchor: () => ctx.anchor.find({ owner: board.owner, ownerField: "organization", number: board.number }, config.workspaceRepo),
+      interactive: process.stdin.isTTY === true,
+      prompt: askLineOrNull,
+      print: (l) => process.stdout.write(`${l}\n`),
+      runClose: async () => main(["close"], now),
+    }, board).then((closed) => closed ?? code, () => code);
+  }
+  return code;
 }
 
 /** `gov self-update` — plan, show, ask, install with the npm beside this gov's own Node, then say what comes next. */
@@ -3712,6 +3831,20 @@ function selfUpdateCommand(positionals: readonly string[], flags: Readonly<Recor
   process.stdout.write(`gov ${plan.to} is installed. (A window opened before this still runs ${current} until you open a new one.)\n`);
   for (const line of AFTER_UPDATE) process.stdout.write(`${line}\n`);
   return 0;
+}
+
+/**
+ * One line from the terminal, or null when none was read — end of input, or the terminal closed. For a question
+ * whose empty answer means YES (`[Y/n]`), where `readlineSyncQuestion`'s "" on a failed read would be taken as
+ * consent (gadf#479 live run, 2026-12-28).
+ */
+function askLineOrNull(q: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY === true });
+    let answered = false;
+    rl.on("close", () => { if (!answered) resolve(null); });
+    rl.question(q, (line) => { answered = true; rl.close(); resolve(line); });
+  });
 }
 
 /** One line from the terminal, synchronously (the command flow here is synchronous). */

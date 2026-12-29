@@ -175,6 +175,11 @@ export interface CommandResult {
    * command; {@link routeAsync} runs it and its result replaces this one.
    */
   readonly perform?: () => Promise<CommandResult>;
+  /**
+   * What the caller should do NEXT that a router may not: ask. `offer-close` — `gov merge` landed a task on board
+   * `boardNumber`; main offers to close the project if it was started from issues and its work is done (gadf#479).
+   */
+  readonly followUp?: { readonly kind: "offer-close"; readonly boardNumber: number };
 }
 
 /** {@link route}, then the command's asynchronous part when it has one. The entry point `main` uses. */
@@ -586,7 +591,8 @@ export function route(parsed: ParsedArgs, ctx: CliContext): CommandResult {
         { govClone: ctx.home, projectWorkRoot, taskArg: positionals[0] },
       );
       return r.ok
-        ? { code: 0, lines: [`Merged ${r.taskId} → ${r.projectBranch}`, `  closed issue(s): ${r.issueUrls.length}`, ...boardStatusLines(r.boardStatus), ...stampReport(r.stamp)] }
+        ? { code: 0, lines: [`Merged ${r.taskId} → ${r.projectBranch}`, `  closed issue(s): ${r.issueUrls.length}`, ...boardStatusLines(r.boardStatus), ...stampReport(r.stamp)],
+            followUp: { kind: "offer-close", boardNumber: r.boardNumber } }
         : { code: r.code, lines: [r.message] };
     }
 

@@ -106,7 +106,7 @@ describe("gov-work — interactive menu (context-scoped)", () => {
     expect(m).to.match(/Acme Inc — Governed Agentic Development Framework \(gov 1\.0\.0\)/);
     const p = formatMainMenu({ ...CTX, mode: "project", project: "PRJ-43" }).join("\n");
     expect(p).to.match(/Context: PROJECT \(PRJ-43\)/);
-    expect(p).to.match(/Work.*continue the current project \(PRJ-43\)/);
+    expect(p).to.match(/Work.*start or continue a project, or start from issues/);
     expect(formatMainMenu({ ...CTX, mode: "governed" }).join("\n")).to.match(/Context: GOVERNED/);
   });
 
@@ -143,7 +143,7 @@ describe("F240 — the gov client's menu", () => {
 
   it("the main menu is a numbered list like every level, not a table", () => {
     const list = formatActionList({ ...CTX, mode: "governed" });
-    expect(list).to.include("     1) Work     start or continue a project");
+    expect(list).to.include("     1) Work     start or continue a project, or start from issues");
     expect(list).to.include("     2) Admin    this machine and this org");
     expect(list.join("\n")).to.not.contain("Goes to").and.not.contain("----");
   });
