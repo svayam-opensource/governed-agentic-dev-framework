@@ -55,7 +55,7 @@ export async function runSetupPreview(io: PreviewIo): Promise<PreviewResult | nu
         if (a === null) throw new InterviewRefused("the input ended before the last answer.");
         return fixed(question, a);
       },
-      print: io.print,
+      print: (l: string) => io.print(l.replace(/@?[\w-]+ \(the Policy Owner, until you name a second person\)/, "acme-checker (a practice second person, in the sandbox)")),
       derive,
       myOrgs: () => [ORG],
       orgDisplayName: () => "Acme",
@@ -63,7 +63,6 @@ export async function runSetupPreview(io: PreviewIo): Promise<PreviewResult | nu
       ...(io.color === undefined ? {} : { color: io.color }),
     });
     if (result === null) return null;
-    io.print("  (In the sandbox you also get a practice Check Owner, acme-checker, so you can watch a second person approve.)");
     return { ...(result.agents ? { agents: result.agents } : {}) };
   } catch (e) {
     if (e instanceof InterviewRefused) { io.print(`  ${e.message} Nothing was created.`); return null; }

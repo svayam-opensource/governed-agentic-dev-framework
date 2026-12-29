@@ -128,7 +128,7 @@ export function status(d: ApproveDeps): Done {
   else if (unarchived) next = "gov close   (again, to archive the project)";
   else if (todo.length === 0 && projects.length > 0) next = "done. Both projects are closed. `gov sandbox reset` starts over, `gov sandbox exit` deletes the sandbox.";
   else if (todo[0]?.number === 1 || projects.length === 0) next = "gov work   (open the project, then ask the agent: \"write a rule: a project is closed only after knowledge/review-note.md exists; run gov rules propose; close the project\")";
-  else next = "gov work   (start \"Update the user guide\", ask the agent to fix a typo and close it. The rule you wrote will stop it until there is a review note)";
+  else next = "gov work   (press s for \"you could start\", pick \"Update the user guide\", ask the agent to fix a typo and close it. The rule you wrote will stop it until there is a review note)";
   lines.push(`next: ${next}`);
   return { ok: true, lines };
 }
