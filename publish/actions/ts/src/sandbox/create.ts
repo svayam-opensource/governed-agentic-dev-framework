@@ -204,12 +204,38 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
     rootEntries: fs.readdirSync(l.govRepo).filter((n) => n !== ".git"), next: 1, issues: [], prs: [], labels: [],
   });
 
+  // the code repository of the third practice project: a tiny site, in a local bare repo that `https://github.com/acme/greeting-site` maps to
+  if (d.govBin) {
+    const bare = path.join(l.remotes, ORG, `${CODE_REPO}.git`);
+    const work = path.join(l.root, "seed-code");
+    fs.mkdirSync(work, { recursive: true });
+    fs.writeFileSync(path.join(work, "index.html"), "<!doctype html>\n<html><head><title>Acme</title></head>\n<body><h1>Acme</h1></body></html>\n");
+    fs.writeFileSync(path.join(work, "README.md"), "# greeting-site\n\nAcme's tiny practice site.\n");
+    const codeSteps: Array<[string[], string | undefined]> = [
+      [["init", "-q", "--bare", "-b", "main", bare], l.root],
+      [["init", "-q", "-b", "main"], work],
+      [["add", "-A"], work],
+      [["commit", "-q", "-m", "Initial commit"], work],
+      [["push", "-q", fwd(bare), "main"], work],
+      [["push", "-q", fwd(bare), "main:dev"], work],      // like a real repo: main is the default branch, dev is the one work is cut from
+    ];
+    for (const [args, cwd] of codeSteps) {
+      const bad = step(d, env, "git", args, cwd);
+      if (bad) return bad;
+    }
+    fs.rmSync(work, { recursive: true, force: true });
+    w.putRepo({
+      owner: ORG, name: CODE_REPO, private: true, empty: false, defaultBranch: "main", govRepo: false,
+      rootEntries: ["README.md", "index.html"], next: 1, issues: [], prs: [], labels: [],
+    });
+  }
+
   // the practice project is already there, so `gov work` lists it the way it lists a real project
   if (d.govBin) {
     // the first is seeded (ready to work in); the second only has its board, so `gov work` seeds it later, from the
     // governance as it is THEN: a rule the learner writes in the first project is already there when the second starts
-    for (const [name, seed] of [[PRACTICE_PROJECT, true], [SECOND_PROJECT, false]] as const) {
-      const made = d.exec(d.nodePath, [d.govBin, "project", name, ...(seed ? ["--seed"] : [])], { cwd: l.home, env });
+    for (const [name, seed, repo] of [[PRACTICE_PROJECT, true, null], [SECOND_PROJECT, false, null], [CODE_PROJECT, false, `${ORG}/${CODE_REPO}`]] as const) {
+      const made = d.exec(d.nodePath, [d.govBin, "project", name, ...(repo ? ["--repo", repo] : []), ...(seed ? ["--seed"] : [])], { cwd: l.home, env });
       if (made.status !== 0) return `could not set up the practice project "${name}": ${(made.stderr || made.stdout).trim().split("\n").slice(-3).join(" ")}`;
     }
   }
@@ -223,6 +249,9 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
 export const PRACTICE_PROJECT = "Make the policy ours";
 /** The second practice project: ordinary work that the learner's own rule then governs. */
 export const SECOND_PROJECT = "Update the user guide";
+/** The third: real code work, in a code repository next to the governance repository. */
+export const CODE_PROJECT = "Add a greeting page";
+export const CODE_REPO = "greeting-site";
 
 export type Removed = { ok: true; existed: boolean } | { ok: false; why: string };
 

@@ -56,6 +56,9 @@ const git = (cwd, ...a) => { const r = run("git", a, { cwd, env: inEnv }); if (r
 const projDir = (n, slug) => path.join(l.orgDir, "projects", `PRJ-${n}-${slug}`, "gov_repo");
 const A = () => projDir(1, "make-the-policy-ours");
 const C = () => projDir(2, "update-the-user-guide");
+const Bd = () => path.join(l.orgDir, "projects", "PRJ-3-add-a-greeting-page");
+const BG = () => path.join(Bd(), "gov_repo");           // the governance repo of project B
+const BC = () => path.join(Bd(), "greeting-site");      // its code repository
 const url = {};
 const issue = (key, dir, title) => () => { const r = gov(["issue", "--title", title], dir()); url[key] = (r.stdout.match(/https:\/\/\S+\/issues\/\d+/) ?? [])[0]; return r; };
 const commitPush = (dir, msg) => () => {
@@ -114,6 +117,26 @@ const steps = [
   ["C: gov close passes now", () => gov(["close", url.c], C())],
   ["gov sandbox approve (the close pull request)", () => gov(["sandbox", "approve"])],
   ["C: gov close (again: archive)", () => gov(["close", url.c], C())],
+  // PART 3 - project B: real code work in a code repository, and the same rule meets it
+  ["B: gov work --seed (a project with a code repository)", () => gov(["work", "--project=PRJ-3", "--seed", "--no-launch"])],
+  ["B: gov issue", issue("b", BG, "Add a greeting page")],
+  ["B: gov task (a sub-branch in the governance repo and in the code repo)", () => gov(["task", url.b], BG())],
+  ["B: write greeting.html in the code repo", edit("greeting.html written", () => fs.writeFileSync(path.join(BC(), "greeting.html"), "<!doctype html>\n<h1>Hello from Acme</h1>\n"))],
+  ["B: commit + push (code repo)", commitPush(BC, "Add the greeting page")],
+  ["B: gov merge (both repos)", () => gov(["merge", url.b], BG())],
+  ["B: gov close is BLOCKED by GOV-ACME-001", mustBlock(() => ["close", url.b], BG, "GOV-ACME-001")],
+  ["B: gov issue (the review note)", issue("bn", BG, "Write the review note")],
+  ["B: gov task (the review note)", () => gov(["task", url.bn], BG())],
+  ["B: write the review note", edit("review note written", () => {
+    const kd = path.join(BG(), "projects", "PRJ-3-add-a-greeting-page", "knowledge");
+    fs.mkdirSync(kd, { recursive: true });
+    fs.writeFileSync(path.join(kd, "review-note.md"), "# Review note\n\nChecked.\n");
+  })],
+  ["B: commit + push (the note)", commitPush(BG, "Write the review note")],
+  ["B: gov merge (the note)", () => gov(["merge", url.bn], BG())],
+  ["B: gov close passes now", () => gov(["close", url.b], BG())],
+  ["gov sandbox approve (project B's close pull request)", () => gov(["sandbox", "approve"])],
+  ["B: gov close (again: archive)", () => gov(["close", url.b], BG())],
   ["gov sandbox status (done)", mustSay(["sandbox", "status"], /next: done/)],
   ["gov sandbox exit", () => gov(["sandbox", "exit"], fakeReal, outerEnv)],
 ];
