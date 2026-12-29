@@ -30,6 +30,7 @@ export function runSandbox(argv: readonly string[]): number {
     },
     nodePath: process.execPath,
     ghEntry: fileURLToPath(new URL("./fake-gh/main.js", import.meta.url)),
+    govBin: fileURLToPath(new URL("../cli/bin.js", import.meta.url)),
     version: readCliVersion(),
     now: () => new Date().toISOString(),
     enterShell: (env, cwd) => { const s = shellFor(process.env, process.platform); return runInteractive(s.cmd, s.args, { env, cwd, pgm: "gov-work:sandbox", fn: "shell" }); },

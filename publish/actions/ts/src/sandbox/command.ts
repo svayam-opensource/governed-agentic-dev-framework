@@ -27,6 +27,8 @@ export interface SandboxDeps {
   readonly content: () => { ok: true; contentDir: string; cleanup: () => void } | { ok: false; lines: readonly string[] };
   readonly nodePath: string;
   readonly ghEntry: string;
+  /** This gov's own entry (cli/bin.js). */
+  readonly govBin?: string;
   readonly version: string;
   readonly now: () => string;
   /** Open a shell in the sandbox environment and wait for it; returns its exit code. */
@@ -75,7 +77,7 @@ function make(d: SandboxDeps, l: Layout, say: (s: string) => void, warn: (s: str
     say("creating the practice organization Acme. This takes a few seconds.");
     const deps: CreateDeps = {
       layout: l, contentDir: content.contentDir, nodePath: d.nodePath, ghEntry: d.ghEntry, platform: d.platform,
-      baseEnv: d.env, exec: d.exec, now: d.now, version: d.version,
+      baseEnv: d.env, exec: d.exec, now: d.now, version: d.version, ...(d.govBin ? { govBin: d.govBin } : {}),
     };
     const r = createSandbox(deps);
     if (!r.ok) { warn(`could not create the sandbox: ${r.why}`); warn("nothing was left behind."); return false; }

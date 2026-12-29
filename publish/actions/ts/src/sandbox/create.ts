@@ -8,6 +8,8 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { setupTokenValues, substituteTokens, PER_PROJECT_TOKENS } from "../setup/create.js";
+import { demoRuleRows, withDemoClause } from "./demo-rule.js";
 import { createNodeRegistryStore } from "../resolve/registry-store.js";
 import { upsertHome } from "../resolve/registry.js";
 import { writeLaunchers } from "./fake-gh/launcher.js";
@@ -31,6 +33,8 @@ export interface CreateDeps {
   readonly exec: Exec;
   readonly now: () => string;
   readonly version: string;
+  /** This gov's own entry (cli/bin.js): the sandbox renders the practice rule into the agent files with it. */
+  readonly govBin?: string;
 }
 
 export type Built = { ok: true } | { ok: false; why: string };
@@ -64,6 +68,27 @@ export function renderGovernance(example: string): string {
   g = g.replace(/(policy_owner:\r?\n\s+email: )"[^"]*"(\r?\n\s+github: )"[^"]*"/, `$1"${LOGIN}@sandbox.invalid"$2"${LOGIN}"`);
   g = g.replace(/(check_owner:\r?\n\s+github: )"[^"]*"/, '$1"acme-checker"');
   return g;
+}
+
+const TEXT_FILE = /\.(md|ya?ml|txt|json)$/i;
+
+/** Fill the `<TOKEN>`s of every text file of the seeded repository, as `gov setup` does; per-project tokens stay. */
+export function fillTokens(dir: string, values: Readonly<Record<string, string>>): void {
+  const keep = new Set([...PER_PROJECT_TOKENS].map((t) => t.slice(1, -1)));
+  const usable: Record<string, string> = {};
+  for (const [k, v] of Object.entries(values)) if (!keep.has(k)) usable[k] = v;
+  const walk = (d: string): void => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.name === ".git") continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { walk(p); continue; }
+      if (!TEXT_FILE.test(e.name)) continue;
+      const before = fs.readFileSync(p, "utf8");
+      const after = substituteTokens(before, usable);
+      if (after !== before) fs.writeFileSync(p, after);
+    }
+  };
+  walk(dir);
 }
 
 /** The Windows .NET Framework C# compiler: the one thing the Windows launcher (gh.exe) is built with. */
@@ -112,6 +137,14 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
   fs.writeFileSync(path.join(seed, "org-config.yaml"), renderOrgConfig(fs.readFileSync(example, "utf8")));
   const gov = path.join(seed, "policies", "governance.yaml");
   fs.writeFileSync(gov, renderGovernance(fs.readFileSync(gov, "utf8")));
+  const orgText = fs.readFileSync(path.join(seed, "org-config.yaml"), "utf8");
+  fillTokens(seed, setupTokenValues(orgText, fs.readFileSync(gov, "utf8"), d.now().slice(0, 10)));
+  // the practice rule: a clause in the policy prose and the row that binds it to the `gov close` gate
+  const policyFile = path.join(seed, "policies", "org-policy.md");
+  const policy = withDemoClause(fs.readFileSync(policyFile, "utf8"));
+  fs.writeFileSync(policyFile, policy);
+  const rulesFile = path.join(seed, "policies", "rules", "rules.yaml");
+  fs.writeFileSync(rulesFile, demoRuleRows(policy, fs.readFileSync(path.join(seed, "policies", "VERSION"), "utf8").trim(), d.now().slice(0, 10)));
   fs.mkdirSync(path.dirname(l.bareGovRepo), { recursive: true });
   const steps: Array<[string[], string | undefined]> = [
     [["init", "-q", "--bare", "-b", "main", l.bareGovRepo], l.root],
@@ -131,6 +164,16 @@ function build(d: CreateDeps, env: NodeJS.ProcessEnv): string | null {
   const store = createNodeRegistryStore({ configDir: l.govDir, home: l.home });
   store.writeHomes(upsertHome(store.readHomes(), ORG, l.govRepo));
   store.writeActiveOrg(ORG);
+
+  // render the practice rule into the agent files, as a real policy change would, and commit it: `gov rules check` stays green
+  if (d.govBin) {
+    const built = d.exec(d.nodePath, [d.govBin, "rules", "build"], { cwd: l.govRepo, env });
+    if (built.status !== 0) return `gov rules build failed: ${(built.stderr || built.stdout).trim().split("\n").slice(-3).join(" ")}`;
+    for (const [args, cwd] of [[["add", "-A"], l.govRepo], [["commit", "-q", "-m", "Render the practice rule"], l.govRepo], [["push", "-q", "origin", "main"], l.govRepo]] as Array<[string[], string]>) {
+      const bad = step(d, env, "git", args, cwd);
+      if (bad) return bad;
+    }
+  }
   fs.writeFileSync(path.join(l.orgDir, "login"), `${LOGIN}\n`);
 
   // the fake's starting world
