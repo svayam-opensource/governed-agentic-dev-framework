@@ -37,6 +37,13 @@ describe("the practice rule: pure parts", () => {
     expect(rows).to.contain(`id: ${DEMO_RULE_ID}`).and.contain(`sha: "${sec.sha}"`)
       .and.contain("resource: gov.verb, event: close").and.contain("gov-builtin/naming");
   });
+  it("the second practice rule asks for a review note at close, and its sha is the sha of section 10", () => {
+    const text = withDemoClause(policy);
+    const sec = policySections(text).find((s) => s.section === "10")!;
+    const rows = demoRuleRows(text, "1.0.0", "2026-01-01");
+    expect(rows).to.contain("id: GOV-ACME-002").and.contain(`sha: "${sec.sha}"`)
+      .and.contain("gov-builtin/file-required").and.contain("knowledge/review-note.md");
+  });
   it("a changed clause no longer matches the row (so the sha really is bound to the text)", () => {
     const rows = demoRuleRows(withDemoClause(policy), "1.0.0", "2026-01-01");
     const changed = withDemoClause(policy).replace("BRNCH-", "XXXX-");
@@ -80,7 +87,7 @@ describe("the practice rule, in a started sandbox, judged by gov itself", functi
 
   it("gov counts one organization rule in force, and shows it bound to the close gate", () => {
     const l = start();
-    expect(gov(l, ["rules", "report"]).stdout).to.match(/1 organization/);
+    expect(gov(l, ["rules", "report"]).stdout).to.match(/2 organization/);
     const show = gov(l, ["rules", "show", DEMO_RULE_ID]);
     expect(show.stdout).to.match(/in force/).and.match(/gov-builtin\/naming on gov\.verb close/);
   });

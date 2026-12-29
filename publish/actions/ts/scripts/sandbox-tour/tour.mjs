@@ -65,7 +65,11 @@ const steps = [
   ["edit the title page", () => {
     const f = path.join(work(), "policies", "policy-document.yaml");
     fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace('title: "Development and Operations Policy"', 'title: "Acme Development and Operations Policy"'));
-    return { status: 0, stdout: "title page edited\n", stderr: "" };
+    // the practice rule GOV-ACME-002: a project closes only with a review note in its knowledge folder
+    const kd = path.join(work(), "projects", "PRJ-1-make-the-policy-ours", "knowledge");
+    fs.mkdirSync(kd, { recursive: true });
+    fs.writeFileSync(path.join(kd, "review-note.md"), "# Review note\n\nThe policy now carries our name.\n");
+    return { status: 0, stdout: "title page edited, review note written\n", stderr: "" };
   }],
   ["gov rules propose", () => gov(["rules", "propose"], work())],
   ["commit + push", () => {
